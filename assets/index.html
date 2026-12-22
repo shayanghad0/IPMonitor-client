@@ -1,0 +1,127 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline';style-src 'unsafe-inline';img-src https://tile.openstreetmap.org">
+<title>IP Monitor</title>
+<style>
+*{box-sizing:border-box}body{background:#0a0c0e;color:#f8f9fa;font:15px Arial,sans-serif;margin:0 auto;padding:0 15px 90px;max-width:560px;--g:#47f5a6;--muted:#a1a7ad}
+button,select{cursor:pointer;background:none;color:inherit;font:inherit;border:0;padding:0}button{min-height:44px;font-weight:600}svg{vertical-align:middle;width:24px;height:24px;flex-shrink:0}header,.row,.title,nav,.line{display:flex;align-items:center;justify-content:space-between}header{font-weight:bold;font-size:21px;height:76px}header b svg{color:var(--g);width:42px;height:42px;margin-right:10px}
+section{background:#121518;border:1px solid #303439;border-radius:17px;margin-bottom:16px;overflow:hidden;padding:0 15px}
+.hero{height:clamp(268px,34vh,355px);position:relative;text-align:center;padding:0;background:radial-gradient(circle at 50% 40%,#173b32,#0e1215 69%)}
+#tiles,.shade{position:absolute;inset:0;pointer-events:none}#tiles img{filter:invert(93%) hue-rotate(180deg) saturate(.72) brightness(.77);position:absolute;width:256px;height:256px}.shade{background:linear-gradient(transparent 15%,#10141833 39%,#101316 72%)}
+.dot{position:absolute;top:40%;left:50%;transform:translate(-50%,-50%);border-radius:50%;background:var(--g);width:14px;height:14px;box-shadow:0 0 0 12px #42ffaa42,0 0 0 23px #42ffaa18}
+.badge,.pill{background:#0b3024de;border:1px solid #249864;border-radius:30px;color:var(--g);padding:5px 11px;font-size:13px}.badge{position:absolute;left:14px;top:14px;min-height:32px}.off{color:#ccc;border-color:#646668;background:#232629}
+.details{position:absolute;bottom:15px;width:100%;padding:0 8px}#ip{font:bold 7vw monospace;font-size:clamp(20px,7vw,34px);overflow-wrap:anywhere;max-width:100%}#ip svg{width:19px;margin-right:9px;color:#ccc}#place{font-size:17px;font-weight:bold;margin:5px 0}
+small,p,.dim{color:var(--muted);font-weight:400;line-height:1.55}small{font-size:12px}
+.row{width:100%;min-height:58px;font-weight:600;text-align:left;border-bottom:1px solid #303438;gap:8px}.row:last-child{border:none}.row svg{margin-right:9px;color:#ccd1d7}.row span+span{font-weight:400}
+.switch{display:inline-block;width:42px;height:24px;border-radius:20px;background:#495056;padding:2px}.switch:after{content:'';display:block;width:20px;height:20px;border-radius:50%;background:white}.yes{background:var(--g)}.yes:after{margin-left:18px}
+h2{font-size:19px}.title{border-bottom:1px solid #303438}.green,.title button,.chosen{color:var(--g)}
+.line{padding:15px 0;border-bottom:1px solid #25292c;gap:8px}.line svg{width:17px}.line div{flex:1;overflow-wrap:anywhere}.line div:before{content:'●';color:#73787c;margin-right:13px;font-size:11px}.line:first-child div:before{color:var(--g)}.line small{display:block;margin-left:24px}
+nav{position:fixed;bottom:0;left:0;right:0;background:#0c0e10fa;border-top:1px solid #323438;height:70px}nav button{flex:1;font-size:12px}nav svg{display:block;margin:0 auto 5px}
+select{background:#202629;padding:8px;border-radius:8px;font-size:14px}.primary{background:var(--g);color:#082218;width:100%;border-radius:13px;font-size:16px;padding:13px;margin:12px 0}
+[hidden]{display:none!important}.credit{font-size:10px;text-align:right;margin:-11px 4px 8px;color:#949ba1}
+</style>
+<header><b id="brand"></b><button aria-label="Settings" id="gear" onclick="go(2)"></button></header>
+<main id="home">
+<section class="hero"><div id="tiles"></div><div class="shade"></div><div class="dot" id="pin"></div>
+<button class="badge" id="status" onclick="toggle()"></button>
+<div class="details"><button id="ip" onclick="copyIP()"></button><div id="place"></div><small id="stamp"></small></div></section>
+<div class="credit" id="credit">© OpenStreetMap contributors</div>
+<section><div class="row"><span id="vpnLabel"></span><span id="vpn"></span></div>
+<button class="row" onclick="changeAlerts()"><span id="alertLabel"></span><i class="switch" id="alertSwitch"></i></button>
+<button class="row" onclick="go(2)"><span id="clockLabel"></span><span id="rate"></span></button></section>
+<div class="title"><h2>Recent changes</h2><button onclick="go(1)">View all</button></div><div id="recent"></div></main>
+<main id="log" hidden><div class="title"><h2>History</h2><button id="clear" onclick="erase()">Clear</button></div><div id="events"></div></main>
+<main id="settings" hidden><h2 id="heading"></h2>
+<p id="intro">Check your public IP and get notified when it changes. Tap the monitoring badge on Home to pause or resume.</p>
+<section><label class="row">Check interval<select id="interval"><option value="15">15 seconds</option><option value="30">30 seconds</option><option value="60">60 seconds</option><option value="300">5 minutes</option><option value="900">15 minutes</option></select></label>
+<button class="row" onclick="flip('alerts')">IP change alerts<i id="alerts" class="switch"></i></button>
+<button class="row" onclick="flip('map')">Show approximate map<i id="map" class="switch"></i></button></section>
+<button id="save" class="primary" onclick="saveSettings()"></button>
+<button class="green" onclick="App.permissions()">Android notification settings ↗</button>
+<p>Monitoring uses ipwho.is to look up your public IP and approximate location. Optional map tiles from OpenStreetMap reveal your IP and approximate area to the tile provider. No GPS is used.</p>
+<p>The last 100 entries stay on this device. Short intervals use more data and battery. Android may delay checks during sleep. VPN status reflects this app’s network.</p></main>
+<nav id="tabs"></nav>
+<script>
+const $=id=>document.getElementById(id)
+const paths=[
+'M12 2a10 10 0 1 0 .01 0M12 6a6 6 0 1 0 .01 0M12 12L21 3',
+'M3 10L12 3L21 10V21H15V14H9V21H3Z',
+'M3 11A9 9 0 1 1 5 18M3 5V11H9M12 7V12L16 14',
+'M10 2H14L15 5L18 6L21 6L23 10L20 12L21 16L18 19L15 19L14 22H10L9 19L6 18L4 19L1 15L4 12L2 9L5 5L8 6ZM12 8a4 4 0 1 0 .01 0',
+'M12 2L21 6V12Q20 18 12 22Q4 18 3 12V6ZM8 12L11 15L16 9',
+'M3 18H21L19 15V10A7 7 0 0 0 5 10V15ZM10 21H14',
+'M12 2a10 10 0 1 0 .01 0M12 6V12L16 14',
+'M8 3H20V16H8ZM5 8H3V21H15V19']
+const icon=i=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[i]+'"/></svg>'
+$('brand').innerHTML=icon(0)+'IP Monitor';$('gear').innerHTML=icon(3)
+;['VPN status','IP change alerts','Check interval'].forEach((v,i)=>$(['vpnLabel','alertLabel','clockLabel'][i]).innerHTML=icon(i+4)+v)
+$('tabs').innerHTML=['Home','History','Settings'].map((v,i)=>'<button onclick="go('+i+')">'+icon(i+1)+v+'</button>').join('')
+let s=JSON.parse(App.state()),last='',tileKey='',page=0
+function go(i){
+ page=s.setup?i:2
+ ;['home','log','settings'].forEach((v,k)=>{$(v).hidden=k!==page;$('tabs').children[k].className=k===page?'chosen':'dim'})
+ $('tabs').hidden=$('gear').hidden=!s.setup
+ if(page===2){
+ $('heading').textContent=s.setup?'Settings':'Set up monitoring'
+ $('save').textContent=s.setup?'Save settings':'Start monitoring'
+ $('interval').value=s.seconds||60
+ for(let k of ['alerts','map'])$(k).classList.toggle('yes',s[k]!==false)
+ }
+ scrollTo(0,0);refresh(true)
+}
+function flip(k){$(k).classList.toggle('yes')}
+function saveSettings(){
+ App.configure(+$('interval').value,$('alerts').classList.contains('yes'),$('map').classList.contains('yes'))
+ if(!s.setup)App.start()
+ s=JSON.parse(App.state());go(0)
+}
+function changeAlerts(){if(!s.allowed)App.permissions();else App.configure(s.seconds,!s.alerts,s.map);refresh(true)}
+function toggle(){s.active?App.stop():App.start()}
+function erase(){if($('clear').textContent==='Confirm clear'){App.clear();refresh(true)}else{$('clear').textContent='Confirm clear';setTimeout(()=>$('clear').textContent='Clear',3500)}}
+function copyIP(){if(s.ip){App.copy();$('stamp').textContent='Copied';setTimeout(()=>refresh(true),1200)}}
+function draw(o){
+ const lat=+o.lat,lon=+o.lon,show=s.map&&o.lat&&o.lon&&Math.abs(lat)<85&&Math.abs(lon)<=180
+ $('credit').hidden=$('pin').hidden=!show
+ let w=$('tiles').clientWidth,h=$('tiles').clientHeight,key=[show,lat,lon,w,h].join()
+ if(key===tileKey)return
+ tileKey=key;$('credit').textContent='© OpenStreetMap contributors';$('credit').onclick=null;$('tiles').replaceChildren()
+ if(!show||!w)return
+ const x=(lon+180)/360*2048,y=(1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)*1024
+ for(let i=Math.floor(x-w/512);i<=x+w/512;i++)for(let j=Math.floor(y-h*.4/256);j<=y+h*.6/256;j++){
+ let img=new Image();img.style.left=w/2+256*(i-x)+'px';img.style.top=h*.4+256*(j-y)+'px'
+ img.onerror=()=>{
+ if(!img.isConnected)return
+ img.remove()
+ if(!$('tiles').children.length){
+ $('credit').textContent='Map unavailable · Tap to retry'
+ $('credit').onclick=()=>{tileKey='';refresh(true)}
+ }
+ };img.src='https://tile.openstreetmap.org/11/'+((i+2048)%2048)+'/'+j+'.png';$('tiles').append(img)
+ }}
+const flag=c=>/^[A-Z]{2}$/.test(c)?String.fromCodePoint(...[...c].map(v=>127397+v.charCodeAt(0)))+'  ':''
+function rows(id,data){
+ $(id).replaceChildren()
+ if(!data.length)$(id).textContent='No entries yet'
+ for(const o of data){
+ const row=document.createElement('div');row.className='line';row.innerHTML='<div></div><small></small>'
+ row.firstChild.textContent=flag(o.code)+(o.city||o.country||'Unknown')
+ const sub=document.createElement('small');sub.textContent=o.ip;row.firstChild.append(sub)
+ let d=new Date(o.time);row.lastChild.textContent=(page===1?d.toLocaleDateString()+' ':'')+d.toTimeString().slice(0,5);$(id).append(row)
+ }}
+function refresh(force){
+ let raw=App.state();if(!force&&raw===last)return
+ last=raw;s=JSON.parse(raw);let o=JSON.parse(s.current||'{}'),log=JSON.parse(s.history||'[]')
+ if(page===1)return rows('events',log)
+ if(page===2)return
+ $('status').className='badge'+(s.active&&!s.error?'':' off')
+ $('status').textContent=s.active?(s.error?'Retrying • Tap to stop':'●  Monitoring active'):'▶  Start monitoring'
+ $('ip').innerHTML=s.ip?icon(7):'';$('ip').append(s.ip||(s.active?'Checking…':'—'));$('ip').style.fontSize=(s.ip||'').length>16?'16px':''
+ $('place').textContent=flag(o.code)+([o.city,o.country].filter(Boolean).join(', ')||'Location unavailable')
+ $('stamp').textContent=(s.error?'Lookup failed · ':s.active?'Approximate location · ':'Paused · ')+(o.time?'Last check '+new Date(o.time).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'Waiting for IP')
+ $('vpn').className='pill'+(s.vpn?'':' off');$('vpn').textContent=s.vpn?'Connected':'Not detected'
+ $('alertSwitch').className='switch'+(s.alerts&&s.allowed?' yes':'')
+ $('alertLabel').innerHTML=icon(5)+(s.allowed?'IP change alerts':'Enable notifications')
+ $('rate').textContent=(s.seconds>=60&&s.seconds>60?s.seconds/60+' minutes':s.seconds+' seconds')+'   ›'
+ draw(o);rows('recent',log.slice(0,2))
+}
+go(0);setInterval(()=>refresh(false),1000);onresize=()=>refresh(true)
+</script></html>
