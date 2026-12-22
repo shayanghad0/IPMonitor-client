@@ -7,5 +7,5 @@ if errorlevel 1 (
  pause
  exit /b 1
 )
-echo Ready: "%~dp0IPMonitor-1.6.2-Release.apk"
+echo Ready: "%~dp0IPMonitor-1.7.1-Release.apk"
 pause
