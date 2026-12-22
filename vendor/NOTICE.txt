@@ -1,0 +1,4 @@
+WireGuard Android tunnel 1.0.20260102, Copyright WireGuard LLC, Apache License 2.0.
+https://repo.maven.apache.org/maven2/com/wireguard/android/tunnel/1.0.20260102/
+config.jar contains the unchanged config, util and crypto classes from classes.jar.
+Native libwg-go.so binaries are unmodified. The service and JNI declarations in this project are independent integration code.
