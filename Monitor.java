@@ -15,9 +15,25 @@ public class Monitor extends Service {
  ScheduledExecutorService worker=Executors.newSingleThreadScheduledExecutor();
  ScheduledFuture<?> next;
  ConnectivityManager cm;
+ final Rules rules=new Rules();
+ final Handler handler=new Handler(Looper.getMainLooper());
+ final Runnable sample=()->{
+  if(!alive)return;
+  boolean connected=vpn(this);boolean lost=rules.lostVpn(connected,p.getBoolean("vpnAlert",true));
+  if(lost){
+   p.edit().putBoolean("lost",true).apply();
+   warning(3,tr("VPN disconnected","اتصال VPN قطع شد"),tr("VPN is no longer detected for IP Monitor. Check your connection.","برنامه دیگر VPN را تشخیص نمی‌دهد. اتصال خود را بررسی کنید."));
+  }else if(connected&&p.getBoolean("lost",false))p.edit().remove("lost").apply();
+ };
+ void networkChanged(){
+  handler.removeCallbacks(sample);
+  handler.postDelayed(sample,300);
+  schedule(1);
+ }
  ConnectivityManager.NetworkCallback callback=new ConnectivityManager.NetworkCallback(){
-  public void onAvailable(Network n){schedule(1);}
-  public void onLost(Network n){schedule(1);}
+  public void onAvailable(Network n){networkChanged();}
+  public void onCapabilitiesChanged(Network n,NetworkCapabilities caps){handler.post(sample);}
+  public void onLost(Network n){networkChanged();}
  };
  static boolean vpn(Context ctx){
   ConnectivityManager c=ctx.getSystemService(ConnectivityManager.class);
@@ -29,7 +45,14 @@ public class Monitor extends Service {
   p=getSharedPreferences("ip",0);nm=getSystemService(NotificationManager.class);
   nm.createNotificationChannel(new NotificationChannel("running",tr("Monitoring","پایش"),2));
   nm.createNotificationChannel(new NotificationChannel("changes",tr("IP changes","تغییرات IP"),4));
+  nm.createNotificationChannel(new NotificationChannel("warnings",tr("VPN and country alerts","هشدارهای VPN و کشور"),NotificationManager.IMPORTANCE_HIGH));
   cm=getSystemService(ConnectivityManager.class);
+ }
+ void warning(int id,String title,String body){
+  nm.notify(id,new Notification.Builder(this,"warnings").setSmallIcon(R.drawable.radar)
+   .setContentTitle(title).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body))
+   .setContentIntent(PendingIntent.getActivity(this,0,new Intent(this,Main.class),PendingIntent.FLAG_IMMUTABLE))
+   .setAutoCancel(true).build());
  }
  String tr(String en,String fa){return p.getBoolean("fa",false)?fa:en;}
  Notification notice(boolean change,String message){
@@ -40,15 +63,18 @@ public class Monitor extends Service {
  public int onStartCommand(Intent i,int flags,int id){
   if(i!=null&&"stop".equals(i.getAction())){stopSelf();return START_NOT_STICKY;}
   startForeground(1,notice(false,tr("Checking public IP…","در حال بررسی IP عمومی…")));
-  if(!alive){alive=active=true;cm.registerDefaultNetworkCallback(callback);}
+  if(!alive){alive=active=true;p.edit().remove("lost").apply();sample.run();cm.registerDefaultNetworkCallback(callback);}
   schedule(0);return START_STICKY;
  }
  synchronized void schedule(int delay){
   if(!alive)return;
   if(next!=null)next.cancel(false);
-  next=worker.schedule(this::check,delay,TimeUnit.SECONDS);
+  int token=++generation;
+  next=worker.schedule(()->check(token),delay,TimeUnit.SECONDS);
  }
- void check(){
+ volatile int generation;
+ void check(int token){
+  handler.post(sample);
   try{
    HttpURLConnection c=(HttpURLConnection)new URL("https://ipwho.is/").openConnection();
    c.setConnectTimeout(8000);c.setReadTimeout(8000);c.setUseCaches(false);
@@ -64,23 +90,30 @@ public class Monitor extends Service {
    long now=System.currentTimeMillis();
    JSONObject row=new JSONObject().put("ip",ip).put("city",city).put("country",country).put("code",o.optString("country_code")).put("time",now).put("lat",o.optString("latitude")).put("lon",o.optString("longitude"));
    synchronized(this){
-    if(!alive)return;
+    if(!alive||token!=generation)return;
     SharedPreferences.Editor e=p.edit().putString("ip",ip).putString("current",row.toString()).remove("error");
+    String code=o.optString("country_code","").toUpperCase(java.util.Locale.ROOT);
+    boolean risk=rules.warnCountry(p.getString("blocked",""),code,ip);
+    if(risk){
+     java.util.Locale locale=new java.util.Locale(tr("en","fa"));
+     String name=new java.util.Locale("",code).getDisplayCountry(locale);
+     warning(4,tr("IP in a restricted country","IP در کشور غیرمجاز"),name+" ("+code+") • "+ip);
+    }
     if(!old.equals(ip)){
      JSONArray log=new JSONArray(p.getString("history","[]")),items=new JSONArray().put(row);
      for(int k=0;k<Math.min(99,log.length());k++)items.put(log.get(k));
      e.putString("history",items.toString());
-     if(!old.isEmpty()&&p.getBoolean("alerts",true))nm.notify(2,notice(true,"\u2066"+old+" → "+ip+"\u2069 • "+country));
+     if(!risk&&!old.isEmpty()&&p.getBoolean("alerts",true))nm.notify(2,notice(true,"\u2066"+old+" → "+ip+"\u2069 • "+country));
     }
     e.apply();nm.notify(1,notice(false,ip+" • "+country));
    }
   }catch(Exception ex){
-   if(alive){p.edit().putBoolean("error",true).apply();nm.notify(1,notice(false,tr("Lookup failed • Retrying","بررسی ناموفق بود • تلاش مجدد")));}
+   if(alive&&token==generation){p.edit().putBoolean("error",true).apply();nm.notify(1,notice(false,tr("Lookup failed • Retrying","بررسی ناموفق بود • تلاش مجدد")));}
   }
-  synchronized(this){if(alive)schedule(p.getInt("seconds",60));}
+  synchronized(this){if(alive&&token==generation)schedule(p.getInt("seconds",60));}
  }
  public synchronized void onDestroy(){
   if(alive)cm.unregisterNetworkCallback(callback);
-  alive=active=false;worker.shutdownNow();super.onDestroy();
+  alive=active=false;handler.removeCallbacks(sample);worker.shutdownNow();super.onDestroy();
  }
 }
