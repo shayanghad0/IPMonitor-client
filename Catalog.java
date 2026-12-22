@@ -1,4 +1,4 @@
-package dev.mint.ipmonitor;
+package dev.mint.ipmonitor.release;
 import java.net.*;
 import java.util.*;
 import java.io.*;
@@ -59,7 +59,7 @@ final class Catalog {
   for(int tries=0;tries<4;tries++){
    HttpURLConnection c=(HttpURLConnection)target.openConnection();
    c.setConnectTimeout(9000);c.setReadTimeout(12000);c.setInstanceFollowRedirects(false);c.setUseCaches(false);
-   c.setRequestProperty("User-Agent","IPMonitor/1.6 (Android; V2Ray)");
+   c.setRequestProperty("User-Agent","IPMonitor/1.6.1 (Android; V2Ray)");
    c.setRequestProperty("Accept","text/plain, application/json, */*");
    try{
     int status=c.getResponseCode();

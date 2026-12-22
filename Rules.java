@@ -1,4 +1,4 @@
-package dev.mint.ipmonitor;
+package dev.mint.ipmonitor.release;
 
 final class Rules {
  private boolean connected;

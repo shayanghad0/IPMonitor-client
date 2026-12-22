@@ -1,4 +1,4 @@
-package dev.mint.ipmonitor;
+package dev.mint.ipmonitor.release;
 import android.app.*;
 import android.content.*;
 import android.net.*;

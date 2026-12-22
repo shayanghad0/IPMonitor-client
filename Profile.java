@@ -1,4 +1,4 @@
-package dev.mint.ipmonitor;
+package dev.mint.ipmonitor.release;
 import com.wireguard.config.*;
 import java.io.*;
 final class Profile {

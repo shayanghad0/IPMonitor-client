@@ -1,4 +1,4 @@
-package dev.mint.ipmonitor;
+package dev.mint.ipmonitor.release;
 import java.net.*;
 import java.util.*;
 import java.nio.charset.StandardCharsets;

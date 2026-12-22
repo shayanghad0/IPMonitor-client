@@ -1,4 +1,4 @@
-package dev.mint.ipmonitor;
+package dev.mint.ipmonitor.release;
 final class Policy {
  static boolean selected(String list,String pkg){
   return !pkg.isEmpty()&&(","+list+",").contains(","+pkg+",");

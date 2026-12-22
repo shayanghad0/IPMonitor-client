@@ -1,4 +1,4 @@
-package dev.mint.ipmonitor;
+package dev.mint.ipmonitor.release;
 import android.content.Context;
 import android.net.Uri;
 import java.io.*;
@@ -62,10 +62,10 @@ final class Servers {
  }
  static void choose(Main m,String id){
   task(m,()->{
-   if(!current.items.containsKey(id)||"starting".equals(Wire.status)||"checking".equals(Wire.status))throw new IOException();
+   if(Wire.stopping||!current.items.containsKey(id)||"starting".equals(Wire.status)||"checking".equals(Wire.status))throw new IOException();
    Catalog next=current.copy();next.selected=id;save(next);activate(next);
    if(Wire.running)m.runOnUiThread(()->{
-    if(Wire.running&&!m.isFinishing())m.prepareWire();
+    if(Wire.running&&!Wire.stopping&&!m.isFinishing())m.prepareWire();
    });
   });
  }
