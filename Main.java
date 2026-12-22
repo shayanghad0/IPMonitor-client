@@ -16,7 +16,7 @@ public class Main extends Activity {
   setContentView(w);
   if(Build.VERSION.SDK_INT>=35)w.setOnApplyWindowInsetsListener((v,i)->{android.graphics.Insets a=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(a.left,a.top,a.right,a.bottom);return i;});
   w.getSettings().setJavaScriptEnabled(true);
-  w.getSettings().setUserAgentString(w.getSettings().getUserAgentString()+" IPMonitor/1.0 (dev.mint.ipmonitor)");
+  w.getSettings().setUserAgentString(w.getSettings().getUserAgentString()+" IPMonitor/1.1 (dev.mint.ipmonitor)");
   w.getSettings().setAllowFileAccess(false);w.getSettings().setAllowContentAccess(false);
   w.setWebViewClient(new WebViewClient(){public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return true;}});
   w.addJavascriptInterface(this,"App");
@@ -29,6 +29,7 @@ public class Main extends Activity {
  @JavascriptInterface public String state(){
   try{return new JSONObject(prefs.getAll()).put("active",Monitor.active).put("vpn",Monitor.vpn(this)).put("allowed",getSystemService(NotificationManager.class).areNotificationsEnabled()).toString();}catch(Exception e){return "{}";}
  }
+ @JavascriptInterface public void language(boolean fa){prefs.edit().putBoolean("fa",fa).apply();if(Monitor.active)start();}
  @JavascriptInterface public void configure(int seconds,boolean alerts,boolean map){
   prefs.edit().putInt("seconds",Math.max(15,seconds)).putBoolean("alerts",alerts).putBoolean("map",map).putBoolean("setup",true).apply();
   if(Monitor.active)start();

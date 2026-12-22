@@ -27,18 +27,19 @@ public class Monitor extends Service {
  public IBinder onBind(Intent i){return null;}
  public void onCreate(){
   p=getSharedPreferences("ip",0);nm=getSystemService(NotificationManager.class);
-  nm.createNotificationChannel(new NotificationChannel("running","Monitoring",2));
-  nm.createNotificationChannel(new NotificationChannel("changes","IP changes",4));
+  nm.createNotificationChannel(new NotificationChannel("running",tr("Monitoring","پایش"),2));
+  nm.createNotificationChannel(new NotificationChannel("changes",tr("IP changes","تغییرات IP"),4));
   cm=getSystemService(ConnectivityManager.class);
  }
+ String tr(String en,String fa){return p.getBoolean("fa",false)?fa:en;}
  Notification notice(boolean change,String message){
-  Notification.Builder n=new Notification.Builder(this,change?"changes":"running").setSmallIcon(R.drawable.radar).setContentTitle(change?"IP address changed":"IP Monitor • Active").setContentText(message).setStyle(new Notification.BigTextStyle().bigText(message)).setContentIntent(PendingIntent.getActivity(this,0,new Intent(this,Main.class),PendingIntent.FLAG_IMMUTABLE)).setAutoCancel(change).setOngoing(!change);
-  if(!change)n.addAction(R.drawable.radar,"Stop",PendingIntent.getService(this,1,new Intent(this,Monitor.class).setAction("stop"),PendingIntent.FLAG_IMMUTABLE));
+  Notification.Builder n=new Notification.Builder(this,change?"changes":"running").setSmallIcon(R.drawable.radar).setContentTitle(change?tr("IP address changed","آدرس IP تغییر کرد"):tr("IP Monitor • Active","دیدبان IP • پایش فعال")).setContentText(message).setStyle(new Notification.BigTextStyle().bigText(message)).setContentIntent(PendingIntent.getActivity(this,0,new Intent(this,Main.class),PendingIntent.FLAG_IMMUTABLE)).setAutoCancel(change).setOngoing(!change);
+  if(!change)n.addAction(R.drawable.radar,tr("Stop","توقف"),PendingIntent.getService(this,1,new Intent(this,Monitor.class).setAction("stop"),PendingIntent.FLAG_IMMUTABLE));
   return n.build();
  }
  public int onStartCommand(Intent i,int flags,int id){
   if(i!=null&&"stop".equals(i.getAction())){stopSelf();return START_NOT_STICKY;}
-  startForeground(1,notice(false,"Checking public IP…"));
+  startForeground(1,notice(false,tr("Checking public IP…","در حال بررسی IP عمومی…")));
   if(!alive){alive=active=true;cm.registerDefaultNetworkCallback(callback);}
   schedule(0);return START_STICKY;
  }
@@ -69,12 +70,12 @@ public class Monitor extends Service {
      JSONArray log=new JSONArray(p.getString("history","[]")),items=new JSONArray().put(row);
      for(int k=0;k<Math.min(99,log.length());k++)items.put(log.get(k));
      e.putString("history",items.toString());
-     if(!old.isEmpty()&&p.getBoolean("alerts",true))nm.notify(2,notice(true,old+" → "+ip+" • "+country));
+     if(!old.isEmpty()&&p.getBoolean("alerts",true))nm.notify(2,notice(true,"\u2066"+old+" → "+ip+"\u2069 • "+country));
     }
     e.apply();nm.notify(1,notice(false,ip+" • "+country));
    }
   }catch(Exception ex){
-   if(alive){p.edit().putBoolean("error",true).apply();nm.notify(1,notice(false,"Lookup failed • Retrying"));}
+   if(alive){p.edit().putBoolean("error",true).apply();nm.notify(1,notice(false,tr("Lookup failed • Retrying","بررسی ناموفق بود • تلاش مجدد")));}
   }
   synchronized(this){if(alive)schedule(p.getInt("seconds",60));}
  }
