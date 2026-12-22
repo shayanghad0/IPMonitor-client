@@ -74,7 +74,7 @@ button:disabled{opacity:.42}
 </style>
 <header><b id="brand"></b><button aria-label="Settings" id="gear" onclick="go(2)"></button></header>
 <section id="recovery" hidden><p id="locked"></p><button class="primary" id="restore" onclick="App.unlock()"></button></section>
-<main id="home"><section id="wireCard" hidden><b>WireGuard</b><p id="wireMessage"></p>
+<main id="home"><section id="wireCard" hidden><b id="protocolName">VPN</b><p id="wireMessage"></p>
 <button class="primary" id="retryVPN" onclick="s.profile?App.start():go(2)"></button>
 <button id="releaseVPN" onclick="App.disconnect()"></button></section><section><button class="row" onclick="go(2)" id="guardInfo"></button></section><div role="alert" id="warning" hidden></div>
 <section class="hero"><div id="tiles"></div><div class="shade"></div><div class="dot" id="pin"></div>
@@ -93,7 +93,7 @@ button:disabled{opacity:.42}
 <div class="title"><h2 id="appTitle"></h2><span id="appCount" class="green"></span></div>
 <label class="row"><span id="wireLabel"></span><input id="wireMode" type="checkbox" onchange="updateStatus()"></label>
 <div id="wireBox" hidden><strong id="profileState"></strong><p id="wireGuide"></p>
-<button class="green" id="import" onclick="App.profile()"></button><p id="wireLimits"></p></div>
+<button class="primary" id="pasteLink" onclick="App.pasteProfile()"></button><button class="green" id="import" onclick="App.profile()"></button><p id="wireLimits"></p></div>
 <p id="usageHelp"></p><button class="green" id="usageBtn" onclick="App.usage()"></button>
 <input id="appSearch" type="search" oninput="showApps()"><div id="appsList"></div>
 <p id="modeHelp"></p>
@@ -225,7 +225,7 @@ function summary(){
 function renderCountries(){
  $('vpnText').textContent=lang('VPN disconnect alerts','هشدار قطع VPN')
  $('countryText').textContent=lang('Restricted countries','کشورهای غیرمجاز')
- $('hint').textContent=lang('Alert when your public IP is in a selected country. Blocking requires integrated WireGuard or Root. Save your changes below.','اگر IP عمومی در یکی از این کشورها باشد، هشدار می‌گیرید. قطع اینترنت به وایرگارد داخلی یا روت نیاز دارد. تغییرات را پایین صفحه ذخیره کنید.')
+ $('hint').textContent=lang('Alert when your public IP is in a selected country. Blocking requires the built-in VPN or Root. Save your changes below.','اگر IP عمومی در یکی از این کشورها باشد، هشدار می‌گیرید. قطع اینترنت به VPN داخلی یا روت نیاز دارد. تغییرات را پایین صفحه ذخیره کنید.')
  $('resetCountries').textContent=lang('Clear selection','لغو همه انتخاب‌ها')
  $('search').placeholder=lang('Search by country or code','جست‌وجوی نام یا کد کشور')
  summary()
@@ -278,22 +278,27 @@ function updateStatus(){
  $('useKill').disabled=!s.usage||!chosen.size||s.rootState!=='ready'||s.busy===true
  if(!chosen.size||s.rootState!=='ready')$('useKill').checked=false
  const wg=$('wireMode').checked
- $('wireLabel').textContent=lang('WireGuard Kill Switch · No Root','قطع اضطراری وایرگارد · بدون روت')
+ $('wireLabel').textContent=lang('VPN Kill Switch · No Root','قطع اضطراری VPN · بدون روت')
  $('wireMode').disabled=!!s.wireRunning
  $('wireBox').hidden=!wg
- $('wireGuide').textContent=lang('Choose a WireGuard .conf with one peer, DNS, a numeric Endpoint and 0.0.0.0/0. Your selected apps and IP Monitor use this VPN instead of your other VPN. No usage access is needed.','فایل .conf وایرگارد با یک سرور، DNS، آدرس عددی سرور و مسیر 0.0.0.0/0 را انتخاب کنید. این تونل برای برنامه‌های منتخب و دیدبان جای VPN قبلی را می‌گیرد. مجوز دسترسی به مصرف لازم نیست.')
- $('wireLimits').textContent=lang('All selected apps are covered, including background traffic. Checks are periodic. Traffic may flow before the country is verified. A failed check also pauses traffic. Stop to change apps. The profile stays in memory only.','همه برنامه‌های منتخب حتی در پس‌زمینه تحت پوشش‌اند. بررسی کشور دوره‌ای است و تا تأیید کشور، احتمال عبور ترافیک وجود دارد. خطای بررسی هم ترافیک را متوقف می‌کند. برای تغییر برنامه‌ها تونل را متوقف کنید. فایل فقط در حافظه موقت می‌ماند.')
- $('profileState').textContent=s.profile?lang('Profile loaded','فایل آماده است'):lang('Profile needed','فایل تنظیمات لازم است')
- $('import').textContent=lang('Import .conf file','انتخاب فایل .conf')
+ $('wireGuide').textContent=lang('Paste a VLESS, VMess or Trojan share link. You can also import a single-server JSON, a text file with one link, or a WireGuard .conf. This VPN replaces your current VPN.','یک لینک VLESS، VMess یا Trojan وارد کنید. فایل JSON تک‌سرور، فایل متنی حاوی یک لینک و فایل وایرگارد .conf هم قابل انتخاب است. این تونل جایگزین VPN قبلی می‌شود.')
+ $('wireLimits').textContent=lang('All selected apps use this tunnel, including background traffic. Exit checks are periodic. A failed check pauses traffic. Stop the VPN to change apps or profiles. Credentials stay in process memory.','ترافیک همه برنامه‌های منتخب، حتی در پس‌زمینه، از تونل عبور می‌کند. بررسی کشور دوره‌ای است. خطای بررسی، ترافیک را متوقف می‌کند. برای تغییر برنامه‌ها یا کانفیگ، VPN را متوقف کنید. اطلاعات اتصال فقط در حافظه فرایند نگهداری می‌شود.')
+ $('profileState').textContent=s.profile?(s.kind||'VPN')+lang(' · Ready',' · آماده'):lang('Import one profile','انتخاب یک کانفیگ')
+ if(s.noTLS)$('profileState').textContent+=lang(' · No TLS or REALITY',' · بدون TLS یا REALITY')
+ $('protocolName').textContent=(s.kind||'VPN')+' · Kill Switch'
+ $('pasteLink').textContent=lang('Paste share link','وارد کردن لینک اتصال')
+ $('import').textContent=lang('Choose a file','انتخاب فایل')
+ $('import').disabled=$('pasteLink').disabled=!!s.wireRunning&&!!s.profile
+ $('map').parentNode.hidden=wg&&!!s.profile&&s.kind!=='WireGuard'
  for(const id of ['usageHelp','usageBtn','modeHelp','rootHelp','testRoot','rootStatus'])$(id).hidden=wg
  $('useKill').parentNode.hidden=wg
  $('vpnAlert').parentNode.hidden=wg
  $('save').disabled=!!s.busy||(wg?(!chosen.size||!s.profile||!!keys.length):!!(chosen.size&&!s.usage))
  $('nextStep').disabled=step===2&&$('save').disabled
- $('save').textContent=wg?(s.wireRunning?t('Save settings'):lang('Save & start WireGuard','ذخیره و اتصال وایرگارد')):t(s.setup?'Save settings':'Start monitoring')
+ $('save').textContent=wg?(s.wireRunning?t('Save settings'):lang('Save & start VPN','ذخیره و اتصال VPN')):t(s.setup?'Save settings':'Start monitoring')
  $('wireCard').hidden=!(s.integrated||s.wireRunning)
  if(s.integrated||s.wireRunning){
-  $('guardInfo').textContent=lang('WireGuard settings · ','تنظیمات وایرگارد · ')+digits(String((s.targets||'').split(',').filter(Boolean).length))+lang(' apps',' برنامه')
+  $('guardInfo').textContent=lang('VPN settings · ','تنظیمات VPN · ')+digits(String((s.targets||'').split(',').filter(Boolean).length))+lang(' apps',' برنامه')
   const notes={
    idle:lang('Off. Direct internet may be available.','خاموش است. اینترنت مستقیم ممکن است در دسترس باشد.'),
    starting:lang('Connecting…','در حال اتصال…'),checking:lang('Checking exit country…','بررسی کشور خروجی…'),
@@ -304,7 +309,7 @@ function updateStatus(){
    failure:lang('Traffic paused · VPN or country check failed.','ترافیک متوقف شد · خطای VPN یا بررسی کشور.'),
    missing:lang('Traffic paused · Import your profile again.','ترافیک متوقف شد · فایل را دوباره انتخاب کنید.')
   }
-  $('wireMessage').textContent=notes[s.wire]||notes.idle
+  $('wireMessage').textContent=(notes[s.wire]||notes.idle)+(s.wire==='up'&&s.kind!=='WireGuard'?lang('\nExit checked through Xray. Map disabled to avoid direct tile requests.','\nخروجی از طریق Xray بررسی شد. نقشه برای جلوگیری از درخواست مستقیم غیرفعال است.'):'')
   $('retryVPN').hidden=['up','starting','checking'].includes(s.wire)
   $('retryVPN').textContent=!s.profile?lang('Import profile','انتخاب فایل'):lang('Connect & check again','اتصال و بررسی مجدد')
   $('releaseVPN').hidden=!s.wireRunning
@@ -387,7 +392,7 @@ function erase(){
 }
 function copyIP(){if(s.ip){App.copy();$('stamp').textContent=t("Copied");setTimeout(()=>refresh(true),1200)}}
 function draw(o){
- const lat=+o.lat,lon=+o.lon,show=s.map&&o.lat&&o.lon&&Math.abs(lat)<85&&Math.abs(lon)<=180
+ const lat=+o.lat,lon=+o.lon,show=(!s.integrated||s.kind==="WireGuard")&&s.map&&o.lat&&o.lon&&Math.abs(lat)<85&&Math.abs(lon)<=180
  $('credit').hidden=$('pin').hidden=!show
  let w=$('tiles').clientWidth,h=$('tiles').clientHeight,key=[show,lat,lon,w,h].join()
  if(key===tileKey)return
