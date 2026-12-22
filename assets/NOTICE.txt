@@ -2,3 +2,13 @@ WireGuard Android tunnel 1.0.20260102, Copyright WireGuard LLC, Apache License 2
 https://repo.maven.apache.org/maven2/com/wireguard/android/tunnel/1.0.20260102/
 config.jar contains the unchanged config, util and crypto classes from classes.jar.
 Native libwg-go.so binaries are unmodified. The service and JNI declarations in this project are independent integration code.
+
+AndroidLibXrayLite v26.12.11, GNU LGPL 3.0
+https://github.com/2dust/AndroidLibXrayLite/releases/tag/v26.12.11
+https://github.com/2dust/AndroidLibXrayLite/tree/v26.12.11
+Unmodified classes.jar (xray.jar) and libgojni.so from the published AAR
+SHA256 228e169a49c44a7f49474c8eff900201c035f2e1abe16088dfeeaee491544d20
+Xray-core 676eaf66f8f0, MPL 2.0. Source: https://github.com/XTLS/Xray-core/tree/676eaf66f8f0
+The JNI modules are separate shared libraries. To relink, replace vendor/xray.jar
+and vendor/jni/<abi>/libgojni.so with compatible versions and run Build-APK.bat.
+Modification and reverse engineering for debugging such changes are permitted.
