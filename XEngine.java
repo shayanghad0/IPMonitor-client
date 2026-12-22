@@ -8,7 +8,7 @@ final class XEngine {
  private static boolean initialized;
  private CoreController controller;
  private int local;
- private static synchronized void init(Context c){
+ static synchronized void init(Context c){
   if(initialized)return;
   go.Seq.setContext(c.getApplicationContext());
   Libv2ray.initCoreEnv(c.getFilesDir().getAbsolutePath(),"");initialized=true;

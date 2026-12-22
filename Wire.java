@@ -37,7 +37,7 @@ public final class Wire extends VpnService {
  private volatile boolean closed;
  private volatile int generation;
  private int handle=-1;
- private ParcelFileDescriptor tun;
+ private volatile ParcelFileDescriptor tun;
  private SharedPreferences p;
  private NotificationManager nm;
  private String tr(String en,String fa){return p.getBoolean("fa",false)?fa:en;}
@@ -64,6 +64,12 @@ public final class Wire extends VpnService {
    }catch(RuntimeException ignored){}
   }
   int token=++generation;
+  // Cut over to an unread TUN before waiting for a previous probe to finish.
+  // Never call stopSelf or release the active route during a server switch.
+  if(tun!=null)try{establish(null);}catch(Exception failed){
+   loop.execute(()->{if(token==generation)block("failure",tr("Route switch failed","خطای تعویض مسیر"));});
+   return START_STICKY;
+  }
   loop.execute(()->connect(token));
   return START_STICKY;
  }
@@ -84,7 +90,7 @@ public final class Wire extends VpnService {
   String detail=(tun==null?tr("No protection · ","محافظت برقرار نشد · "):tr("Traffic paused · ","ترافیک متوقف شد · "))+text;
   nm.notify(21,message(detail,false));nm.notify(22,message(detail,true));
  }
- private void establish(Config cfg)throws Exception{
+ private synchronized void establish(Config cfg)throws Exception{
   String ids=p.getString("targets","");
   if(ids.isEmpty())throw new IOException();
   Builder b=new Builder().setSession("IP Monitor • "+kind()).setBlocking(selectedProxy==null);
@@ -170,6 +176,7 @@ public final class Wire extends VpnService {
    }
    e.apply();
    if(forbidden)return;
+   if(closed||token!=generation)return;
    if(xray!=null&&!forwarding){
     xray.stop();
     // Discard packets queued during validation; Android swaps TUN routes on establish.

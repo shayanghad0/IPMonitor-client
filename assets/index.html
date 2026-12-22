@@ -71,10 +71,34 @@ button:disabled{opacity:.42}
 #wireMessage{color:#ffcb86;line-height:1.55;white-space:pre-line}
 #wireCard{padding:14px}
 #releaseVPN{color:#ffafa3;width:100%}
+
+#poolPanel{position:fixed;inset:0;z-index:500;background:#090c0f;overflow:auto;overscroll-behavior:contain}
+.poolWrap{max-width:560px;margin:auto;padding:0 15px 44px}
+.poolTop{position:sticky;top:0;padding:8px 0;background:#090c0ffa;z-index:2}
+.poolTop .title{border:0}
+.poolActions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.poolActions button,#feedsList button,.poolRow button{background:#1b2227;border-radius:12px;padding:8px 12px;font-size:13px;font-weight:600}
+.poolActions button{flex:1}
+.poolActions button:first-child{background:#18392e;color:var(--g)}
+#nodeQuery{width:100%;margin:10px 0 0;padding:12px;border-radius:12px;background:#11171a;border:1px solid #29363a;color:white;font:inherit}
+.poolRow{padding:12px 13px;border:1px solid #263237;border-radius:15px;background:#101519;margin:9px 0}
+.poolRow.activeNode{border-color:#33c98b;background:#10241d}
+.poolRow .meta{overflow-wrap:anywhere;min-width:0;flex:1}
+.poolRow .meta b{display:block;font-size:15px}
+.poolRow .meta small{font-size:12px}
+.poolRow .measure{direction:ltr;min-width:78px}
+.poolRow .remove,#feedsList .remove{color:#ffaaa7}
+.poolRow .tools{display:flex;gap:9px;margin-top:8px;align-items:center}
+.poolRow .choose{flex:1;color:var(--g)}
+#feedsList .row{display:flex;gap:8px;align-items:center;padding:6px 0}
+#feedsList .row small{flex:1;overflow-wrap:anywhere}
+#serverShortcut,#openPool{display:flex;width:100%;padding:12px;margin:12px 0;border-radius:13px;align-items:center;justify-content:space-between;background:#18392e;color:var(--g);gap:10px}
+#serverShortcut span,#openPool span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#poolInfo{font-size:13px}#poolStats{color:var(--g);font-size:13px}
 </style>
 <header><b id="brand"></b><button aria-label="Settings" id="gear" onclick="go(2)"></button></header>
 <section id="recovery" hidden><p id="locked"></p><button class="primary" id="restore" onclick="App.unlock()"></button></section>
-<main id="home"><section id="wireCard" hidden><b id="protocolName">VPN</b><p id="wireMessage"></p>
+<main id="home"><section id="wireCard" hidden><b id="protocolName">VPN</b><button id="serverShortcut" onclick="openServers()"></button><p id="wireMessage"></p>
 <button class="primary" id="retryVPN" onclick="s.profile?App.start():go(2)"></button>
 <button id="releaseVPN" onclick="App.disconnect()"></button></section><section><button class="row" onclick="go(2)" id="guardInfo"></button></section><div role="alert" id="warning" hidden></div>
 <section class="hero"><div id="tiles"></div><div class="shade"></div><div class="dot" id="pin"></div>
@@ -92,7 +116,7 @@ button:disabled{opacity:.42}
 <section id="guardSettings">
 <div class="title"><h2 id="appTitle"></h2><span id="appCount" class="green"></span></div>
 <label class="row"><span id="wireLabel"></span><input id="wireMode" type="checkbox" onchange="updateStatus()"></label>
-<div id="wireBox" hidden><strong id="profileState"></strong><p id="wireGuide"></p>
+<div id="wireBox" hidden><button id="openPool" onclick="openServers()"></button><strong id="profileState"></strong><p id="wireGuide"></p>
 <button class="primary" id="pasteLink" onclick="App.pasteProfile()"></button><button class="green" id="import" onclick="App.profile()"></button><p id="wireLimits"></p></div>
 <p id="usageHelp"></p><button class="green" id="usageBtn" onclick="App.usage()"></button>
 <input id="appSearch" type="search" oninput="showApps()"><div id="appsList"></div>
@@ -119,6 +143,15 @@ button:disabled{opacity:.42}
 <p>Monitoring uses ipwho.is to look up your public IP and approximate location. Optional map tiles from OpenStreetMap reveal your IP and approximate area to the tile provider. No GPS is used.</p>
 <p>The last 100 entries stay on this device. Short intervals use more data and battery. Android may delay checks during sleep. VPN status reflects this app’s network.</p></main>
 <nav id="tabs"></nav>
+<div id="poolPanel" hidden role="dialog" aria-modal="true"><div class="poolWrap">
+<div class="poolTop"><div class="title"><h2 id="poolTitle"></h2><button class="green" id="poolClose" onclick="closeServers()"></button></div>
+<div class="poolActions"><button id="feedAdd" onclick="App.subscription()"></button><button id="multiAdd" onclick="App.pasteProfile()"></button><button id="fileAdd" onclick="App.profile()"></button></div>
+<input type="search" id="nodeQuery" oninput="drawServers()" autocomplete="off"></div>
+<div id="feedsList"></div>
+<p id="poolInfo"></p>
+<div class="poolActions"><button id="measureAll" onclick="pingAll()"></button><button id="sortPing" onclick="fastFirst=!fastFirst;drawServers()"></button></div>
+<p id="poolStats"></p><div id="nodeList"></div>
+</div></div>
 <script>
 let fa=!!JSON.parse(App.state()).fa
 const strings={
@@ -264,6 +297,69 @@ function showApps(){
  if(!box.children.length)box.textContent=lang('No apps found','برنامه‌ای پیدا نشد')
  updateStatus()
 }
+let fastFirst=false
+const serverData=()=>s.pool||{nodes:[],sources:[],selected:'',ready:true}
+function openServers(){
+ $('poolPanel').hidden=false;document.body.style.overflow='hidden'
+ $('poolPanel').scrollTop=0;$('nodeQuery').value='';drawServers()
+}
+function closeServers(){
+ $('poolPanel').hidden=true;document.body.style.overflow=''
+}
+function pingAll(){
+ App.ping(serverData().nodes.some(e=>e.ms===-2)?'cancel':'');refresh(true)
+}
+function drawServers(){
+ const pool=serverData(),all=pool.nodes,sel=all.find(n=>n.id===pool.selected)
+ for(const id of ['serverShortcut','openPool']){
+  let target=$(id),label=document.createElement('span')
+  label.textContent=lang('Servers','سرورها')+' ('+digits(String(all.length))+')'+(sel?'  ·  '+sel.name:'')
+  target.replaceChildren(label,document.createTextNode(fa?'‹':'›'))
+ }
+ if($('poolPanel').hidden)return
+ const busy=pool.working||!pool.ready,checking=['starting','checking'].includes(s.wire)
+ const waiting=all.filter(n=>n.ms===-2).length
+ const button=(label,action,style,disabled=false)=>{
+  let el=document.createElement('button');el.type='button';el.textContent=label;el.onclick=action;el.className=style;el.disabled=disabled;return el
+ }
+ $('poolTitle').textContent=lang('Servers','سرورها')
+ $('poolClose').textContent=lang('Done','بازگشت')
+ $('feedAdd').textContent=lang('+ Subscription','+ اشتراک')
+ $('multiAdd').textContent=lang('+ Links','+ لینک‌ها')
+ $('fileAdd').textContent=lang('File','فایل')
+ for(const id of ['feedAdd','multiAdd','fileAdd'])$(id).disabled=busy
+ $('nodeQuery').placeholder=lang('Search by name or protocol','جست‌وجوی نام یا پروتکل')
+ $('sortPing').textContent=fastFirst?lang('Original order','ترتیب اولیه'):lang('Fastest first','سریع‌ترین اول')
+ $('measureAll').textContent=waiting?lang('Stop tests','توقف تست'):lang('Ping all','پینگ همه')
+ $('measureAll').disabled=!all.some(n=>n.kind!=='WireGuard')
+ $('poolInfo').textContent=lang('HTTPS ping through each Xray server to Google. A successful ping does not approve the country. Refresh subscriptions manually. Switch applies immediately to a running tunnel.','پینگ HTTPS از مسیر هر سرور Xray به گوگل انجام می‌شود و به معنی مجاز بودن کشور نیست. به‌روزرسانی اشتراک دستی است. سوییچ در زمان اتصال بلافاصله درخواست می‌شود.')
+ $('feedsList').replaceChildren()
+ for(const [index,f] of pool.sources.entries()){
+  let row=document.createElement('div'),label=document.createElement('small');row.className='row'
+  label.textContent=(index+1)+' · '+f.host+' ('+all.filter(n=>n.feed===f.id).length+')'
+  row.append(label,button(lang('Refresh','به‌روزرسانی'),()=>App.refreshFeed(f.id),'green',busy),button(lang('Delete','حذف'),()=>App.deleteServer(f.id),'remove',busy||!!(s.wireRunning&&sel&&sel.feed===f.id)))
+  $('feedsList').append(row)
+ }
+ const q=normalize($('nodeQuery').value)
+ const list=all.filter(n=>normalize(n.name+n.kind).includes(q))
+ if(fastFirst)list.sort((a,b)=>(a.ms<0?1e9:a.ms)-(b.ms<0?1e9:b.ms))
+ $('poolStats').textContent=pool.storageError?lang('Cannot open encrypted server storage. Restart the app after unlocking your phone.','حافظه رمزگذاری‌شده باز نشد. پس از باز کردن قفل گوشی برنامه را دوباره اجرا کنید.'):!pool.ready?lang('Opening encrypted storage…','در حال باز کردن حافظه رمزگذاری‌شده…'):busy?lang('Updating…','در حال به‌روزرسانی…'):digits(String(list.length))+lang(' servers',' سرور')+(waiting?' · '+digits(String(waiting))+lang(' pending',' در حال بررسی'):'')
+ const box=$('nodeList');box.replaceChildren()
+ for(const item of list){
+  const active=item.id===pool.selected
+  let row=document.createElement('div'),line=document.createElement('div'),meta=document.createElement('div'),name=document.createElement('b'),sub=document.createElement('small'),tools=document.createElement('div')
+  row.className='poolRow'+(active?' activeNode':'');line.className='poolActions';meta.className='meta';tools.className='tools'
+  name.dir='auto';name.textContent=item.name;sub.textContent=item.kind+(item.feed?' · #'+(1+pool.sources.findIndex(f=>f.id===item.feed)):'')+(active?' · '+lang('Selected','انتخاب‌شده'):'')
+  meta.append(name,sub);line.append(meta)
+  if(item.kind!=='WireGuard'){
+   const label=item.ms>=0?digits(String(item.ms))+' ms':item.ms===-2?'…':item.ms===-3?lang('Failed','ناموفق'):lang('Ping','پینگ')
+   line.append(button(label,()=>{App.ping(item.id);refresh(true)},'measure '+(item.ms>=0?'green':''),item.ms===-2))
+  }
+  tools.append(button(active?lang('Selected','انتخاب‌شده'):s.wireRunning?lang('Switch','سوییچ'):lang('Select','انتخاب'),()=>{App.useServer(item.id);closeServers()},'choose',busy||checking||active),button(lang('Delete','حذف'),()=>App.deleteServer(item.id),'remove',busy||!!(active&&s.wireRunning)))
+  row.append(line,tools);box.append(row)
+ }
+ if(!list.length)box.textContent=all.length?lang('No results','نتیجه‌ای پیدا نشد'):lang('Add links or a subscription to begin.','برای شروع لینک یا اشتراک اضافه کنید.')
+}
 function updateStatus(){
  const keys=Object.keys(s).filter(k=>k.startsWith('lock_'))
  $('recovery').hidden=!keys.length
@@ -281,12 +377,13 @@ function updateStatus(){
  $('wireLabel').textContent=lang('VPN Kill Switch · No Root','قطع اضطراری VPN · بدون روت')
  $('wireMode').disabled=!!s.wireRunning
  $('wireBox').hidden=!wg
- $('wireGuide').textContent=lang('Paste a VLESS, VMess or Trojan share link. You can also import a single-server JSON, a text file with one link, or a WireGuard .conf. This VPN replaces your current VPN.','یک لینک VLESS، VMess یا Trojan وارد کنید. فایل JSON تک‌سرور، فایل متنی حاوی یک لینک و فایل وایرگارد .conf هم قابل انتخاب است. این تونل جایگزین VPN قبلی می‌شود.')
- $('wireLimits').textContent=lang('All selected apps use this tunnel, including background traffic. Exit checks are periodic. A failed check pauses traffic. Stop the VPN to change apps or profiles. Credentials stay in process memory.','ترافیک همه برنامه‌های منتخب، حتی در پس‌زمینه، از تونل عبور می‌کند. بررسی کشور دوره‌ای است. خطای بررسی، ترافیک را متوقف می‌کند. برای تغییر برنامه‌ها یا کانفیگ، VPN را متوقف کنید. اطلاعات اتصال فقط در حافظه فرایند نگهداری می‌شود.')
+ $('wireGuide').textContent=lang('Open Servers to add HTTPS subscriptions, multiple links, JSON or WireGuard files. This VPN replaces your current VPN.','در بخش سرورها، اشتراک HTTPS، چند لینک، JSON یا فایل وایرگارد اضافه کنید. این تونل جایگزین VPN فعلی می‌شود.')
+ $('wireLimits').textContent=lang('Selected apps are covered in the background. Server profiles and subscription URLs are encrypted on this device. Stop VPN to change apps.','برنامه‌های منتخب در پس‌زمینه هم پوشش دارند. کانفیگ‌ها و لینک‌های اشتراک روی دستگاه رمزگذاری می‌شوند. برای تغییر برنامه‌ها تونل را متوقف کنید.')
+ drawServers()
  $('profileState').textContent=s.profile?(s.kind||'VPN')+lang(' · Ready',' · آماده'):lang('Import one profile','انتخاب یک کانفیگ')
  if(s.noTLS)$('profileState').textContent+=lang(' · No TLS or REALITY',' · بدون TLS یا REALITY')
  $('protocolName').textContent=(s.kind||'VPN')+' · Kill Switch'
- $('pasteLink').textContent=lang('Paste share link','وارد کردن لینک اتصال')
+ $('pasteLink').textContent=lang('Paste links','وارد کردن لینک‌ها')
  $('import').textContent=lang('Choose a file','انتخاب فایل')
  $('import').disabled=$('pasteLink').disabled=!!s.wireRunning&&!!s.profile
  $('map').parentNode.hidden=wg&&!!s.profile&&s.kind!=='WireGuard'

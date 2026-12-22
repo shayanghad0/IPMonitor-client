@@ -9,14 +9,14 @@ public class Main extends Activity {
  WebView w;
  SharedPreferences prefs;
  public void onCreate(Bundle b){
-  super.onCreate(b);
+  super.onCreate(b);Servers.init(this);
   prefs=getSharedPreferences("ip",0);
   getWindow().setStatusBarColor(0xff0a0c0e);
   w=new WebView(this);w.setBackgroundColor(0xff0a0c0e);
   setContentView(w);
   if(Build.VERSION.SDK_INT>=35)w.setOnApplyWindowInsetsListener((v,i)->{android.graphics.Insets a=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(a.left,a.top,a.right,a.bottom);return i;});
   w.getSettings().setJavaScriptEnabled(true);
-  w.getSettings().setUserAgentString(w.getSettings().getUserAgentString()+" IPMonitor/1.5 (dev.mint.ipmonitor)");
+  w.getSettings().setUserAgentString(w.getSettings().getUserAgentString()+" IPMonitor/1.6 (dev.mint.ipmonitor)");
   w.getSettings().setAllowFileAccess(false);w.getSettings().setAllowContentAccess(false);
   w.setWebViewClient(new WebViewClient(){public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return true;}});
   w.addJavascriptInterface(this,"App");
@@ -27,34 +27,32 @@ public class Main extends Activity {
   }catch(Exception e){throw new RuntimeException(e);}
  }
  @JavascriptInterface public String state(){
-  try{ProxyProfile current=Wire.proxy;NotificationChannel warnings=getSystemService(NotificationManager.class).getNotificationChannel("warnings");return new JSONObject(prefs.getAll()).put("noTLS",current!=null&&"none".equals(current.outbound.getJSONObject("streamSettings").getString("security"))).put("wire",Wire.status).put("wireRunning",Wire.running).put("profile",Wire.loaded()).put("kind",Wire.kind()).put("wireIP",Wire.location).put("usage",Guard.access(this)).put("busy",Guard.busy).put("warningDisabled",warnings!=null&&warnings.getImportance()==0).put("active",Monitor.active).put("vpn",Monitor.vpn(this)).put("allowed",getSystemService(NotificationManager.class).areNotificationsEnabled()).toString();}catch(Exception e){return "{}";}
+  try{ProxyProfile current=Wire.proxy;NotificationChannel warnings=getSystemService(NotificationManager.class).getNotificationChannel("warnings");return new JSONObject(prefs.getAll()).put("pool",Servers.state()).put("noTLS",current!=null&&"none".equals(current.outbound.getJSONObject("streamSettings").getString("security"))).put("wire",Wire.status).put("wireRunning",Wire.running).put("profile",Wire.loaded()).put("kind",Wire.kind()).put("wireIP",Wire.location).put("usage",Guard.access(this)).put("busy",Guard.busy).put("warningDisabled",warnings!=null&&warnings.getImportance()==0).put("active",Monitor.active).put("vpn",Monitor.vpn(this)).put("allowed",getSystemService(NotificationManager.class).areNotificationsEnabled()).toString();}catch(Exception e){return "{}";}
  }
- void loadProfile(byte[] data)throws Exception{
-  String text=new String(data,java.nio.charset.StandardCharsets.UTF_8).trim();
-  if(text.startsWith("\uFEFF"))text=text.substring(1).trim();
-  if(text.startsWith("{")||text.startsWith("vless://")||text.startsWith("trojan://")||text.startsWith("vmess://")){
-   ProxyProfile parsed=ProxyProfile.parse(text);
-   Wire.config=null;Wire.proxy=parsed;
-  }else{
-   com.wireguard.config.Config parsed=Profile.parse(data);
-   Wire.proxy=null;Wire.config=parsed;
-  }
-  toast(Wire.kind()+" loaded",Wire.kind()+" آماده است");
- }
- void invalid(){toast("Invalid or unsupported VPN profile","کانفیگ نامعتبر است یا پشتیبانی نمی‌شود");}
- @JavascriptInterface public void pasteProfile(){runOnUiThread(()->{
+ @JavascriptInterface public void ping(String id){Servers.ping(this,id);}
+ @JavascriptInterface public void useServer(String id){Servers.choose(this,id);}
+ @JavascriptInterface public void refreshFeed(String id){if(Servers.current.feeds.containsKey(id))Servers.add(this,id,null,true);}
+ @JavascriptInterface public void deleteServer(String id){runOnUiThread(()->{
+  boolean fa=prefs.getBoolean("fa",false);
+  new AlertDialog.Builder(this).setMessage(fa?"این مورد حذف شود؟ حذف اشتراک، سرورهای آن را نیز حذف می‌کند.":"Delete this entry? Deleting a subscription removes its servers.")
+  .setNegativeButton(android.R.string.cancel,null).setPositiveButton(android.R.string.ok,(d,i)->Servers.remove(this,id)).show();
+ });}
+ @JavascriptInterface public void pasteProfile(){input(false);}
+ @JavascriptInterface public void subscription(){input(true);}
+ void input(boolean feed){runOnUiThread(()->{
   boolean fa=prefs.getBoolean("fa",false);
   android.widget.EditText field=new android.widget.EditText(this);
-  field.setSingleLine(true);field.setSaveEnabled(false);
-  field.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+  field.setSaveEnabled(false);
+  field.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS|(feed?0:android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE));
+  field.setSingleLine(feed);field.setMaxLines(feed?1:6);
+  field.setTransformationMethod(android.text.method.PasswordTransformationMethod.getInstance());
   field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
-  field.setHint("vless://   vmess://   trojan://");
-  AlertDialog dialog=new AlertDialog.Builder(this).setTitle(fa?"ورود یک لینک اتصال":"Import one share link")
+  field.setHint(feed?"https://…":(fa?"هر لینک در یک خط":"One link per line"));
+  AlertDialog dialog=new AlertDialog.Builder(this).setTitle(feed?(fa?"افزودن اشتراک HTTPS":"Add HTTPS subscription"):(fa?"افزودن کانفیگ‌ها":"Add profiles"))
     .setView(field).setNegativeButton(android.R.string.cancel,null)
     .setPositiveButton(android.R.string.ok,(d,i)->{
-     byte[] bytes=field.getText().toString().trim().getBytes(java.nio.charset.StandardCharsets.UTF_8);
-     field.setText("");Wire.proxy=null;Wire.config=null;
-     try{loadProfile(bytes);}catch(Exception|LinkageError e){invalid();}
+     String value=field.getText().toString().trim();field.setText("");
+     Servers.add(this,value,null,feed||value.startsWith("https://"));
     }).create();
   dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
   dialog.show();
@@ -82,15 +80,7 @@ public class Main extends Activity {
    else toast("VPN permission denied","مجوز VPN داده نشد");
   }
   if(id!=70||result!=RESULT_OK||data==null||data.getData()==null)return;
-  Wire.config=null;Wire.proxy=null;
-  new Thread(()->{
-   try(java.io.InputStream in=getContentResolver().openInputStream(data.getData())){
-    java.io.ByteArrayOutputStream buf=new java.io.ByteArrayOutputStream();
-    byte[] b=new byte[2048];int count;
-    while((count=in.read(b))!=-1){if(buf.size()+count>65536)throw new java.io.IOException();buf.write(b,0,count);}
-    loadProfile(buf.toByteArray());
-   }catch(Exception|LinkageError e){invalid();}
-  }).start();
+  Servers.add(this,"",data.getData(),false);
  }
  @JavascriptInterface public void disconnect(){runOnUiThread(()->{
   boolean fa=prefs.getBoolean("fa",false);
@@ -105,7 +95,7 @@ public class Main extends Activity {
  @JavascriptInterface public void unlock(){Guard.unlock(prefs);}
  @JavascriptInterface public void targets(String list,boolean kill,boolean integrated){
   if(Wire.running)return;
-  if(!integrated){Wire.config=null;Wire.proxy=null;}
+
   prefs.edit().putBoolean("integrated",integrated).apply();
   prefs.edit().putString("targets",list).putBoolean("kill",kill&&!list.isEmpty()&&Guard.access(this)&&"ready".equals(prefs.getString("rootState",""))).apply();
  }
