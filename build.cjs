@@ -3,7 +3,7 @@ const win=process.platform==='win32',sdk=process.env.ANDROID_HOME||process.env.A
 const tool=name=>p.join(b,name+(win?'.exe':'')),java=(...a)=>run(p.join(j,'java'),...a)
 fs.rmSync('out',{recursive:true,force:true});fs.mkdirSync('out/classes',{recursive:true})
 run(tool('aapt'),'package','-f','-M','AndroidManifest.xml','-S','res','-A','assets','-I',lib,'-F','out/raw.apk','-J','out')
-run(p.join(j,'javac'),'-encoding','UTF-8','-source','8','-target','8','-bootclasspath',lib+p.delimiter+p.join(b,'core-lambda-stubs.jar'),'-classpath','vendor/config.jar'+p.delimiter+'vendor/xray.jar','-d','out/classes','Wire.java','ProxyProfile.java','XEngine.java','ExitProbe.java','Profile.java','GoBackend.java','Main.java','Monitor.java','Rules.java','Guard.java','Policy.java','out/R.java')
+run(p.join(j,'javac'),'-encoding','UTF-8','-source','8','-target','8','-bootclasspath',lib+p.delimiter+p.join(b,'core-lambda-stubs.jar'),'-classpath','vendor/config.jar'+p.delimiter+'vendor/xray.jar','-d','out/classes','Wire.java','Vault.java','Catalog.java','Servers.java','ProxyProfile.java','XEngine.java','ExitProbe.java','Profile.java','GoBackend.java','Main.java','Monitor.java','Rules.java','Guard.java','Policy.java','out/R.java')
 run(p.join(j,'jar'),'cf','out/app.jar','-C','out/classes','.')
 java('-cp',p.join(b,'lib','d8.jar'),'com.android.tools.r8.D8','--min-api','26','--lib',lib,'--output','out','out/app.jar','vendor/config.jar','vendor/xray.jar')
 fs.cpSync('vendor/jni','out/lib',{recursive:true})
