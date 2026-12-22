@@ -18,6 +18,7 @@ public final class Wire extends VpnService {
  private XEngine xray;
  private boolean forwarding;
  private ProxyProfile selectedProxy;
+ private Catalog.Entry activeEntry;
  static volatile String status="idle";
  static final String DISCONNECT="dev.mint.ipmonitor.release.DISCONNECT";
  static volatile boolean running,stopping;
@@ -28,6 +29,11 @@ public final class Wire extends VpnService {
  private boolean cleaning;
  private volatile boolean revoked;
  static volatile String location="";
+ private static volatile long connectedAt;
+ static long sessionSeconds(){
+  long start=connectedAt;
+  return start!=0 && "up".equals(status)?Math.max(0,(SystemClock.elapsedRealtime()-start)/1000):0;
+ }
  private final ScheduledThreadPoolExecutor loop=new ScheduledThreadPoolExecutor(1);
  private final ConnectivityManager.NetworkCallback links=new ConnectivityManager.NetworkCallback(){
   public void onLost(Network n){
@@ -55,10 +61,28 @@ public final class Wire extends VpnService {
   nm.createNotificationChannel(new NotificationChannel("wire_alert","VPN alerts",4));
  }
  Notification message(String text,boolean alert){
-  return new Notification.Builder(this,alert?"wire_alert":"wire").setSmallIcon(R.drawable.radar)
+  Notification.Builder notice=new Notification.Builder(this,alert?"wire_alert":"wire").setSmallIcon(R.drawable.radar)
    .setContentTitle("IP Monitor • "+kind()).setContentText(text)
    .setStyle(new Notification.BigTextStyle().bigText(text))
-   .setOngoing(!alert).setAutoCancel(alert).setContentIntent(PendingIntent.getActivity(this,24,new Intent(this,Main.class),PendingIntent.FLAG_IMMUTABLE)).build();
+   .setOngoing(!alert).setAutoCancel(alert).setContentIntent(PendingIntent.getActivity(this,24,new Intent(this,Main.class),PendingIntent.FLAG_IMMUTABLE));
+  // Only the ongoing service can offer a stop action. Alert history must
+  // never disconnect a later session. The action does not launch Main.
+  if(!alert){
+   PendingIntent stop=PendingIntent.getService(this,25,
+     new Intent(this,Wire.class).setAction(DISCONNECT),PendingIntent.FLAG_IMMUTABLE);
+   notice.addAction(R.drawable.power,tr("Disconnect","قطع اتصال"),stop);
+   notice.setOnlyAlertOnce(true);
+   if(Build.VERSION.SDK_INT>=31)notice.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
+  }
+  return notice.build();
+ }
+ static void refreshLanguage(){
+  Wire service=owner;
+  if(service==null)return;
+  service.main.post(()->{
+   if(service==owner&&running&&!stopping&&!service.closed&&"up".equals(status))
+    service.nm.notify(21,service.message(location,false));
+  });
  }
  public int onStartCommand(Intent intent,int flags,int id){
   if(intent!=null&&DISCONNECT.equals(intent.getAction())){
@@ -67,7 +91,7 @@ public final class Wire extends VpnService {
   if(cleaning||destroyed)return START_NOT_STICKY;
   if(closed){closed=false;revoked=false;gate=new ProbeGate();}
   if(!p.getBoolean("integrated",false)||p.getString("targets","").isEmpty()){stopSelf();return START_NOT_STICKY;}
-  stopping=false;running=true;status="starting";location="";
+  stopping=false;running=true;status="starting";connectedAt=0;location="";
   startForeground(21,message(tr("Setting up routes…","راه‌اندازی مسیرها…"),false));
   if(!watching){
    try{
@@ -99,7 +123,7 @@ public final class Wire extends VpnService {
   // Replace the route with a fresh non-forwarding interface to discard queued traffic.
   if(!wasXray&&tun!=null&&!closed)try{establish(null);}catch(Exception ignored){}
   if(closed)return;
-  status=tun==null?"failed":why;
+  connectedAt=0;status=tun==null?"failed":why;
   String detail=(tun==null?tr("No protection · ","محافظت برقرار نشد · "):tr("Traffic paused · ","ترافیک متوقف شد · "))+text;
   nm.notify(21,message(detail,false));nm.notify(22,message(detail,true));
  }
@@ -131,7 +155,10 @@ public final class Wire extends VpnService {
   if(closed||token!=generation)return;
   try{
    halt();
+   Catalog catalogue=Servers.current;
+   activeEntry=catalogue.items.get(catalogue.selected);
    selectedProxy=proxy;
+   if(activeEntry!=null&&(activeEntry.proxy!=selectedProxy||activeEntry.wg!=config))activeEntry=null;
    if(selectedProxy!=null){
     establish(null);
     if(closed)return;
@@ -178,10 +205,12 @@ public final class Wire extends VpnService {
    String code=o.getString("country_code"),ip=o.getString("ip");
    if(!o.optBoolean("success")||!code.matches("[A-Z]{2}")||!ip.matches("[A-Fa-f0-9:.]{3,45}"))throw new IOException();
    location=ip+" • "+code;
+   if(activeEntry!=null)activeEntry.verifiedCountry=code;
    boolean forbidden=Policy.selected(p.getString("blocked",""),code);
    if(forbidden)block("restricted",tr("Restricted country · ","کشور غیرمجاز · ")+location);
    JSONObject row=new JSONObject().put("ip",ip).put("city",o.optString("city")).put("country",o.optString("country")).put("code",code).put("time",System.currentTimeMillis()).put("lat",o.optString("latitude")).put("lon",o.optString("longitude"));
    String old=p.getString("ip","");
+   row.put("changed",!old.isEmpty()&&!old.equals(ip));
    SharedPreferences.Editor e=p.edit().putString("ip",ip).putString("current",row.toString()).remove("error");
    if(!ip.equals(old)){
     JSONArray a=new JSONArray().put(row),log=new JSONArray(p.getString("history","[]"));
@@ -202,6 +231,7 @@ public final class Wire extends VpnService {
     loop.schedule(()->probe(token),600,TimeUnit.MILLISECONDS);
     return;
    }
+   if(connectedAt==0)connectedAt=SystemClock.elapsedRealtime();
    status="up";nm.cancel(22);nm.notify(21,message(location,false));
    loop.schedule(()->probe(token),p.getInt("seconds",60),TimeUnit.SECONDS);
   }catch(Exception|LinkageError err){
@@ -238,7 +268,7 @@ public final class Wire extends VpnService {
   if(owner!=this)return;
   if(!destroyed)stopForeground(STOP_FOREGROUND_REMOVE);
   nm.cancel(21);nm.cancel(22);nm.cancel(23);
-  location="";status=revoked?"revoked":"idle";running=false;stopping=false;
+  connectedAt=0;location="";status=revoked?"revoked":"idle";running=false;stopping=false;
   if(revoked)nm.notify(22,message(tr("VPN revoked. Routes no longer protected.","مجوز VPN لغو شد. حفاظت مسیر متوقف شد."),true));
   if(!destroyed)stopSelf();else owner=null;
  }

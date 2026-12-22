@@ -11,24 +11,61 @@ public class Main extends Activity {
  public void onCreate(Bundle b){
   super.onCreate(b);Servers.init(this);
   prefs=getSharedPreferences("ip",0);
-  getWindow().setStatusBarColor(0xff0a0c0e);
+  getWindow().setStatusBarColor(0xff030c14);
   WebView.setWebContentsDebuggingEnabled(false);
-  w=new WebView(this);w.setBackgroundColor(0xff0a0c0e);
-  setContentView(w);
-  if(Build.VERSION.SDK_INT>=35)w.setOnApplyWindowInsetsListener((v,i)->{android.graphics.Insets a=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(a.left,a.top,a.right,a.bottom);return i;});
+  w=new WebView(this);w.setBackgroundColor(0xff030c14);
+  android.widget.FrameLayout window=new android.widget.FrameLayout(this);
+  getWindow().setNavigationBarColor(0xff030c14);
+  window.setBackgroundColor(0xff030c14);
+  window.addView(w);setContentView(window);
+  if(Build.VERSION.SDK_INT>=35)window.setOnApplyWindowInsetsListener((v,i)->{
+   android.graphics.Insets a=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
+   v.setPadding(a.left,a.top,a.right,a.bottom);return WindowInsets.CONSUMED;
+  });
   w.getSettings().setJavaScriptEnabled(true);
-  w.getSettings().setUserAgentString(w.getSettings().getUserAgentString()+" IPMonitor/1.6.2 (dev.mint.ipmonitor.release)");
+  w.getSettings().setUserAgentString(w.getSettings().getUserAgentString()+" IPMonitor/1.7.1 (dev.mint.ipmonitor.release)");
   w.getSettings().setAllowFileAccess(false);w.getSettings().setAllowContentAccess(false);
-  w.setWebViewClient(new WebViewClient(){public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return true;}});
   w.addJavascriptInterface(this,"App");
-  try(java.io.InputStream in=getAssets().open("index.html")){
-   java.io.ByteArrayOutputStream data=new java.io.ByteArrayOutputStream();byte[] buf=new byte[4096];int n;
-   while((n=in.read(buf))!=-1)data.write(buf,0,n);
-   w.loadDataWithBaseURL("https://monitor.invalid/",data.toString("UTF-8"),"text/html","UTF-8",null);
-  }catch(Exception e){throw new RuntimeException(e);}
+  UiClient.load(w,getAssets());
+ }
+ @Override public void onBackPressed(){
+  w.evaluateJavascript("typeof goBack==='function' && goBack()",value->{
+   if(!"true".equals(value)&&!isFinishing())moveTaskToBack(true);
+  });
+ }
+ // A missing channel, denied system query or offline phone must not prevent
+ // the saved state and server catalog from reaching the first screen.
+ private boolean muted(NotificationManager manager,String id){
+  try{
+   NotificationChannel channel=manager.getNotificationChannel(id);
+   return channel!=null&&channel.getImportance()==NotificationManager.IMPORTANCE_NONE;
+  }catch(RuntimeException unavailable){return true;}
  }
  @JavascriptInterface public String state(){
-  try{ProxyProfile current=Wire.proxy;NotificationChannel warnings=getSystemService(NotificationManager.class).getNotificationChannel("warnings");return new JSONObject(prefs.getAll()).put("pool",Servers.state()).put("noTLS",current!=null&&"none".equals(current.outbound.getJSONObject("streamSettings").getString("security"))).put("wire",Wire.stopping?"stopping":Wire.status).put("wireRunning",Wire.running).put("profile",Wire.loaded()).put("kind",Wire.kind()).put("wireIP",Wire.location).put("usage",Guard.access(this)).put("busy",Guard.busy).put("warningDisabled",warnings!=null&&warnings.getImportance()==0).put("active",Monitor.active).put("vpn",Monitor.vpn(this)).put("allowed",getSystemService(NotificationManager.class).areNotificationsEnabled()).toString();}catch(Exception e){return "{}";}
+  try{
+   JSONObject result=new JSONObject(prefs.getAll());
+   try{result.put("pool",Servers.state());}
+   catch(Exception failure){
+    result.put("pool",new JSONObject().put("nodes",new JSONArray())
+      .put("sources",new JSONArray()).put("selected","").put("storageError",true)
+      .put("ready",false).put("working",false));
+   }
+   ProxyProfile current=Wire.proxy;
+   JSONObject stream=current==null?null:current.outbound.optJSONObject("streamSettings");
+   result.put("noTLS",stream!=null&&"none".equals(stream.optString("security")))
+     .put("wire",Wire.stopping?"stopping":Wire.status).put("wireRunning",Wire.running)
+     .put("profile",Wire.loaded()).put("kind",Wire.kind()).put("wireIP",Wire.location)
+     .put("session",Wire.sessionSeconds()).put("busy",Guard.busy)
+     .put("active",Monitor.active).put("sampled",Monitor.sampled);
+   boolean allowed=false,usage=false,vpn=false;
+   NotificationManager notifications=getSystemService(NotificationManager.class);
+   try{allowed=notifications.areNotificationsEnabled();}catch(RuntimeException ignored){}
+   try{usage=Guard.access(this);}catch(RuntimeException ignored){}
+   try{vpn=Monitor.vpn(this);}catch(RuntimeException ignored){}
+   return result.put("wireMuted",muted(notifications,"wire"))
+     .put("warningDisabled",muted(notifications,"warnings"))
+     .put("allowed",allowed).put("usage",usage).put("vpn",vpn).toString();
+  }catch(Exception e){return "{}";}
  }
  @JavascriptInterface public void ping(String id){Servers.ping(this,id);}
  @JavascriptInterface public void useServer(String id){Servers.choose(this,id);}
@@ -98,10 +135,10 @@ public class Main extends Activity {
  @JavascriptInterface public void targets(String list,boolean kill,boolean integrated){
   if(Wire.running)return;
 
-  prefs.edit().putBoolean("integrated",integrated).apply();
-  prefs.edit().putString("targets",list).putBoolean("kill",kill&&!list.isEmpty()&&Guard.access(this)&&"ready".equals(prefs.getString("rootState",""))).apply();
+  if(integrated&&Monitor.active)stop();
+  prefs.edit().putBoolean("integrated",integrated).putString("targets",list).putBoolean("kill",kill&&!list.isEmpty()&&Guard.access(this)&&"ready".equals(prefs.getString("rootState",""))).apply();
  }
- @JavascriptInterface public void language(boolean fa){prefs.edit().putBoolean("fa",fa).apply();if(Monitor.active&&!prefs.getBoolean("integrated",false))start();}
+ @JavascriptInterface public void language(boolean fa){prefs.edit().putBoolean("fa",fa).apply();Wire.refreshLanguage();if(Monitor.active&&!prefs.getBoolean("integrated",false))start();}
  @JavascriptInterface public void configure(int seconds,boolean alerts,boolean map,boolean vpnAlert,String blocked){
   if(!blocked.isEmpty()&&!blocked.matches("[A-Z]{2}(,[A-Z]{2}){0,249}"))return;
   prefs.edit().putBoolean("vpnAlert",vpnAlert).putString("blocked",blocked).putInt("seconds",Math.max(15,seconds)).putBoolean("alerts",alerts).putBoolean("map",map).putBoolean("setup",true).apply();
