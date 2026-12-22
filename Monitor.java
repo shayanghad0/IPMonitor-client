@@ -8,7 +8,7 @@ import org.json.*;
 import java.io.*;
 import java.net.*;
 public class Monitor extends Service {
- static volatile boolean active;
+ static volatile boolean active,sampled;
  volatile boolean alive;
  SharedPreferences p;
  NotificationManager nm;
@@ -28,6 +28,7 @@ public class Monitor extends Service {
   }else if(connected&&p.getBoolean("lost",false))p.edit().remove("lost").apply();
  };
  void networkChanged(){
+  sampled=false;
   handler.post(()->guard.code="");
   handler.removeCallbacks(sample);
   handler.postDelayed(sample,300);
@@ -40,7 +41,9 @@ public class Monitor extends Service {
  };
  static boolean vpn(Context ctx){
   ConnectivityManager c=ctx.getSystemService(ConnectivityManager.class);
-  NetworkCapabilities cap=c.getNetworkCapabilities(c.getActiveNetwork());
+  Network network=c==null?null:c.getActiveNetwork();
+  if(network==null)return false;
+  NetworkCapabilities cap=c.getNetworkCapabilities(network);
   return cap!=null&&cap.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
  }
  public IBinder onBind(Intent i){return null;}
@@ -67,7 +70,7 @@ public class Monitor extends Service {
  public int onStartCommand(Intent i,int flags,int id){
   if(i!=null&&"stop".equals(i.getAction())){stopSelf();return START_NOT_STICKY;}
   startForeground(1,notice(false,tr("Checking public IP…","در حال بررسی IP عمومی…")));
-  if(!alive){alive=active=true;p.edit().remove("lost").apply();guard.poll.run();sample.run();cm.registerDefaultNetworkCallback(callback);}
+  if(!alive){sampled=false;alive=active=true;p.edit().remove("lost").apply();guard.poll.run();sample.run();cm.registerDefaultNetworkCallback(callback);}
   schedule(0);return START_STICKY;
  }
  synchronized void schedule(int delay){
@@ -104,12 +107,13 @@ public class Monitor extends Service {
      warning(4,tr("IP in a restricted country","IP در کشور غیرمجاز"),name+" ("+code+") • "+ip);
     }
     if(!old.equals(ip)){
+     row.put("changed",!old.isEmpty());
      JSONArray log=new JSONArray(p.getString("history","[]")),items=new JSONArray().put(row);
      for(int k=0;k<Math.min(99,log.length());k++)items.put(log.get(k));
      e.putString("history",items.toString());
      if(!risk&&p.getString("targets","").isEmpty()&&!old.isEmpty()&&p.getBoolean("alerts",true))nm.notify(2,notice(true,"\u2066"+old+" → "+ip+"\u2069 • "+country));
     }
-    e.apply();handler.post(()->{if(token==generation){guard.code=code;guard.evaluate();if(!Policy.selected(p.getString("blocked",""),code))guard.ipChanged(old,ip,country);}});nm.notify(1,notice(false,ip+" • "+country));
+    e.apply();sampled=true;handler.post(()->{if(token==generation){guard.code=code;guard.evaluate();if(!Policy.selected(p.getString("blocked",""),code))guard.ipChanged(old,ip,country);}});nm.notify(1,notice(false,ip+" • "+country));
    }
   }catch(Exception ex){
    if(alive&&token==generation){p.edit().putBoolean("error",true).apply();nm.notify(1,notice(false,tr("Lookup failed • Retrying","بررسی ناموفق بود • تلاش مجدد")));}
@@ -118,6 +122,6 @@ public class Monitor extends Service {
  }
  public synchronized void onDestroy(){
   if(alive)cm.unregisterNetworkCallback(callback);
-  alive=active=false;handler.removeCallbacks(guard.poll);handler.removeCallbacks(sample);worker.shutdownNow();super.onDestroy();
+  sampled=false;alive=active=false;handler.removeCallbacks(guard.poll);handler.removeCallbacks(sample);worker.shutdownNow();super.onDestroy();
  }
 }

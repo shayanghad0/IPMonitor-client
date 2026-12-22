@@ -13,6 +13,7 @@ final class Catalog {
   final ProxyProfile proxy;
   final Config wg;
   volatile long latency=-1;
+  volatile String verifiedCountry="";
   Entry(String id,String source,String raw)throws Exception{
    this.raw=raw;this.id=id;this.source=source;
    if(raw.length()>65536)throw new IOException();
@@ -59,7 +60,7 @@ final class Catalog {
   for(int tries=0;tries<4;tries++){
    HttpURLConnection c=(HttpURLConnection)target.openConnection();
    c.setConnectTimeout(9000);c.setReadTimeout(12000);c.setInstanceFollowRedirects(false);c.setUseCaches(false);
-   c.setRequestProperty("User-Agent","IPMonitor/1.6.1 (Android; V2Ray)");
+   c.setRequestProperty("User-Agent","IPMonitor/1.7.1 (Android; V2Ray)");
    c.setRequestProperty("Accept","text/plain, application/json, */*");
    try{
     int status=c.getResponseCode();
@@ -166,7 +167,7 @@ final class Catalog {
  }
  JSONObject view()throws Exception{
   JSONArray nodes=new JSONArray(),sources=new JSONArray();
-  for(Entry e:items.values())nodes.put(ProxyProfile.obj("id",e.id,"name",e.name,"kind",e.kind,"feed",e.source,"ms",e.latency));
+  for(Entry e:items.values())nodes.put(ProxyProfile.obj("id",e.id,"name",e.name,"kind",e.kind,"feed",e.source,"ms",e.latency,"code",e.verifiedCountry));
   for(Map.Entry<String,String> f:feeds.entrySet())sources.put(ProxyProfile.obj("id",f.getKey(),"host",endpoint(f.getValue()).getHost()));
   return ProxyProfile.obj("nodes",nodes,"sources",sources,"selected",selected);
  }
