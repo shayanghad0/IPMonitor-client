@@ -38,5 +38,35 @@ if (!(Test-Path "$env:ANDROID_HOME\platforms\android-35\android.jar") -or !(Test
     & $manager "--sdk_root=$env:ANDROID_HOME" 'platforms;android-35' 'build-tools;35.0.0'
     if ($LASTEXITCODE) { throw 'SDK installation failed.' }
 }
-& node.exe build.cjs
-exit $LASTEXITCODE
+
+$defaultDir = Join-Path $env:USERPROFILE '.ipmonitor'
+if (!$env:IPMONITOR_KEYSTORE) {
+    $env:IPMONITOR_KEYSTORE = Join-Path $defaultDir 'IPMonitor-Release.p12'
+}
+if (!(Test-Path -LiteralPath $env:IPMONITOR_KEYSTORE -PathType Leaf)) {
+    Write-Host "Release key not found at $env:IPMONITOR_KEYSTORE"
+    Write-Host "Choose the supplied .p12 to sign updates. A new key cannot update the supplied APK."
+    $choice = Read-Host "Enter the full path of the .p12 or type NEW to make your own key"
+    if ($choice -eq 'NEW') {
+        New-Item -ItemType Directory -Force -Path $defaultDir | Out-Null
+        $env:IPMONITOR_KEYSTORE = Join-Path $defaultDir 'IPMonitor-Release.p12'
+        if (Test-Path -LiteralPath $env:IPMONITOR_KEYSTORE) { throw 'Refusing to overwrite an existing key' }
+        & "$env:JAVA_HOME\bin\keytool.exe" -genkeypair -storetype PKCS12 -alias ipmonitor -keyalg RSA -keysize 3072 -dname "CN=IP Monitor Release" -validity 12000 -keystore $env:IPMONITOR_KEYSTORE
+        if ($LASTEXITCODE) { throw 'Key generation failed' }
+    } else {
+        $env:IPMONITOR_KEYSTORE = $choice.Trim().Trim('"')
+        if (!(Test-Path -LiteralPath $env:IPMONITOR_KEYSTORE -PathType Leaf)) { throw 'Key file missing' }
+    }
+}
+$secret = Read-Host 'Release keystore password' -AsSecureString
+$ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secret)
+try {
+    $env:IPMONITOR_SIGN_PASS = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr)
+    & node.exe build.cjs
+    $code = $LASTEXITCODE
+} finally {
+    Remove-Item Env:IPMONITOR_SIGN_PASS -ErrorAction SilentlyContinue
+    [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr)
+    $secret.Dispose()
+}
+exit $code

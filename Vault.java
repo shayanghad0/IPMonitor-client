@@ -1,4 +1,4 @@
-package dev.mint.ipmonitor;
+package dev.mint.ipmonitor.release;
 import android.content.Context;
 import android.security.keystore.*;
 import android.util.AtomicFile;

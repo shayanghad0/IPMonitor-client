@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.mint.ipmonitor" android:versionCode="7" android:versionName="1.6">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.mint.ipmonitor.release" android:versionCode="9" android:versionName="1.6.2">
 <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
 <uses-permission android:name="android.permission.INTERNET"/>
 <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
@@ -7,7 +7,7 @@
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
 <uses-permission android:name="android.permission.PACKAGE_USAGE_STATS"/>
 <queries><intent><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent></queries>
-<application android:extractNativeLibs="true" android:allowBackup="false" android:usesCleartextTraffic="false" android:icon="@drawable/radar" android:label="IP Monitor" android:theme="@android:style/Theme.Material.NoActionBar">
+<application android:debuggable="false" android:testOnly="false" android:extractNativeLibs="true" android:allowBackup="false" android:usesCleartextTraffic="false" android:icon="@drawable/radar" android:label="IP Monitor Release" android:theme="@android:style/Theme.Material.NoActionBar">
 <activity android:name=".Main" android:exported="true"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
 <service android:name=".Monitor" android:exported="false" android:foregroundServiceType="specialUse"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="User-started continuous public IP change monitoring with visible stop control"/></service>
 <service android:name=".Wire" android:permission="android.permission.BIND_VPN_SERVICE" android:exported="true" android:foregroundServiceType="specialUse">

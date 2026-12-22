@@ -317,7 +317,7 @@ function drawServers(){
   target.replaceChildren(label,document.createTextNode(fa?'‹':'›'))
  }
  if($('poolPanel').hidden)return
- const busy=pool.working||!pool.ready,checking=['starting','checking'].includes(s.wire)
+ const busy=pool.working||!pool.ready,checking=['starting','checking','stopping'].includes(s.wire)
  const waiting=all.filter(n=>n.ms===-2).length
  const button=(label,action,style,disabled=false)=>{
   let el=document.createElement('button');el.type='button';el.textContent=label;el.onclick=action;el.className=style;el.disabled=disabled;return el
@@ -397,6 +397,7 @@ function updateStatus(){
  if(s.integrated||s.wireRunning){
   $('guardInfo').textContent=lang('VPN settings · ','تنظیمات VPN · ')+digits(String((s.targets||'').split(',').filter(Boolean).length))+lang(' apps',' برنامه')
   const notes={
+   stopping:lang('Disconnecting VPN…','در حال قطع VPN…'),
    idle:lang('Off. Direct internet may be available.','خاموش است. اینترنت مستقیم ممکن است در دسترس باشد.'),
    starting:lang('Connecting…','در حال اتصال…'),checking:lang('Checking exit country…','بررسی کشور خروجی…'),
    up:lang('Last verified exit · ','آخرین خروجی بررسی‌شده · ')+s.wireIP,
@@ -407,10 +408,11 @@ function updateStatus(){
    missing:lang('Traffic paused · Import your profile again.','ترافیک متوقف شد · فایل را دوباره انتخاب کنید.')
   }
   $('wireMessage').textContent=(notes[s.wire]||notes.idle)+(s.wire==='up'&&s.kind!=='WireGuard'?lang('\nExit checked through Xray. Map disabled to avoid direct tile requests.','\nخروجی از طریق Xray بررسی شد. نقشه برای جلوگیری از درخواست مستقیم غیرفعال است.'):'')
-  $('retryVPN').hidden=['up','starting','checking'].includes(s.wire)
+  $('retryVPN').hidden=['up','starting','checking','stopping'].includes(s.wire)
   $('retryVPN').textContent=!s.profile?lang('Import profile','انتخاب فایل'):lang('Connect & check again','اتصال و بررسی مجدد')
   $('releaseVPN').hidden=!s.wireRunning
-  $('releaseVPN').textContent=lang('Stop VPN and release routes','توقف VPN و آزادسازی مسیرها')
+  $('releaseVPN').disabled=s.wire==='stopping'
+  $('releaseVPN').textContent=s.wire==='stopping'?notes.stopping:lang('Disconnect VPN','قطع VPN')
  }
 }
 function wizard(){
