@@ -52,9 +52,22 @@ main:not([hidden]){animation:rise .25s ease-out}
 #chips{display:flex;flex-wrap:wrap;gap:6px;max-height:110px;overflow:auto}
 #chips button{font-size:13px;background:#1a372f;color:var(--g);border-radius:16px;padding:5px 10px;min-height:32px}
 #count{white-space:nowrap;color:var(--g)}
+
+#appsList{overflow:auto;max-height:34vh;overscroll-behavior:contain}
+#appsList label{display:flex;align-items:center;gap:12px;padding:12px 0;border-bottom:1px solid #293236}
+#appsList label span{overflow-wrap:anywhere;min-width:0}
+#appsList input,#useKill{accent-color:var(--g);width:20px;height:20px;flex-shrink:0}
+#appSearch{width:100%;padding:12px;background:#0b0f11;border:1px solid #42514f;border-radius:12px;color:white;font:inherit}
+#guardSettings p,#recovery p{font-size:14px}
+#guardSettings .green{display:block;text-align:start}
+#rootStatus,#guardInfo{color:#ffd590;line-height:1.55}
+#recovery{border-color:#e29d49}
+#progress{color:var(--g);font-weight:bold;font-size:13px}
+button:disabled{opacity:.42}
 </style>
 <header><b id="brand"></b><button aria-label="Settings" id="gear" onclick="go(2)"></button></header>
-<main id="home"><div role="alert" id="warning" hidden></div>
+<section id="recovery" hidden><p id="locked"></p><button class="primary" id="restore" onclick="App.unlock()"></button></section>
+<main id="home"><section><button class="row" onclick="go(2)" id="guardInfo"></button></section><div role="alert" id="warning" hidden></div>
 <section class="hero"><div id="tiles"></div><div class="shade"></div><div class="dot" id="pin"></div>
 <button class="badge" id="status" onclick="toggle()"></button>
 <div class="details"><button id="ip" onclick="copyIP()"></button><div id="place"></div><small id="stamp"></small></div></section>
@@ -65,17 +78,30 @@ main:not([hidden]){animation:rise .25s ease-out}
 <div class="title"><h2>Recent changes</h2><button onclick="go(1)">View all</button></div><div id="recent"></div></main>
 <main id="log" hidden><div class="title"><h2>History</h2><button id="clear" onclick="erase()">Clear</button></div><div id="events"></div></main>
 <main id="settings" hidden><h2 id="heading"></h2>
-<p id="intro">Check your public IP and get notified when it changes. Tap the monitoring badge on Home to pause or resume.</p>
-<section><label class="row"><span>Language</span><select id="language" onchange="languageChanged()"><option value="en">English</option><option value="fa">فارسی</option></select></label><label class="row">Check interval<select id="interval"><option value="15">15 seconds</option><option value="30">30 seconds</option><option value="60">60 seconds</option><option value="300">5 minutes</option><option value="900">15 minutes</option></select></label>
+<div id="progress"></div><p id="intro">Check your public IP and get notified when it changes. Tap the monitoring badge on Home to pause or resume.</p>
+<section id="languageCard"><label class="row"><span>Language</span><select id="language" onchange="languageChanged()"><option value="en">English</option><option value="fa">فارسی</option></select></label></section>
+<section id="guardSettings">
+<div class="title"><h2 id="appTitle"></h2><span id="appCount" class="green"></span></div>
+<p id="usageHelp"></p><button class="green" id="usageBtn" onclick="App.usage()"></button>
+<input id="appSearch" type="search" oninput="showApps()"><div id="appsList"></div>
+<p id="modeHelp"></p>
+<button class="green" id="vpnSettings" onclick="App.vpnSettings()"></button>
+<p id="rootHelp"></p><button class="green" id="testRoot" onclick="App.checkRoot();updateStatus()"></button>
+<div id="rootStatus"></div>
+<label class="row"><span id="killText"></span><input id="useKill" type="checkbox"></label>
+</section>
+<section id="normal"><label class="row">Check interval<select id="interval"><option value="15">15 seconds</option><option value="30">30 seconds</option><option value="60">60 seconds</option><option value="300">5 minutes</option><option value="900">15 minutes</option></select></label>
 <button class="row" onclick="flip('alerts')">IP change alerts<i id="alerts" class="switch"></i></button>
 <button class="row" onclick="flip('map')">Show approximate map<i id="map" class="switch"></i></button></section>
-<section>
+<section id="countryCard">
 <button class="row" onclick="flip('vpnAlert')"><span id="vpnText"></span><i class="switch" id="vpnAlert"></i></button>
 <button class="row" id="openCountries" onclick="expandList()"><span id="countryText"></span><span id="count"></span></button>
 <div id="picker" hidden><p id="hint"></p><div id="chips"></div>
 <button id="resetCountries" class="green" onclick="selected.clear();renderCountries()"></button>
 <input type="search" id="search" autocomplete="off" oninput="renderCountries()">
 <div id="countries"></div></div></section>
+<button class="green" id="backStep" hidden onclick="step--;wizard()"></button>
+<button id="nextStep" hidden class="primary" onclick="step++;wizard()"></button>
 <button id="save" class="primary" onclick="saveSettings()"></button>
 <button class="green" onclick="App.permissions()">Android notification settings ↗</button>
 <p>Monitoring uses ipwho.is to look up your public IP and approximate location. Optional map tiles from OpenStreetMap reveal your IP and approximate area to the tile provider. No GPS is used.</p>
@@ -187,7 +213,7 @@ function summary(){
 function renderCountries(){
  $('vpnText').textContent=lang('VPN disconnect alerts','هشدار قطع VPN')
  $('countryText').textContent=lang('Restricted countries','کشورهای غیرمجاز')
- $('hint').textContent=lang('Alert when your public IP is in a selected country. This does not block traffic. Save your changes below.','اگر IP عمومی در یکی از این کشورها باشد، هشدار می‌گیرید. اینترنت مسدود نمی‌شود. تغییرات را پایین صفحه ذخیره کنید.')
+ $('hint').textContent=lang('Alert when your public IP is in a selected country. Blocking requires Root and Kill Switch. Save your changes below.','اگر IP عمومی در یکی از این کشورها باشد، هشدار می‌گیرید. قطع اینترنت به روت و فعال بودن قطع اضطراری نیاز دارد. تغییرات را پایین صفحه ذخیره کنید.')
  $('resetCountries').textContent=lang('Clear selection','لغو همه انتخاب‌ها')
  $('search').placeholder=lang('Search by country or code','جست‌وجوی نام یا کد کشور')
  summary()
@@ -203,6 +229,66 @@ function renderCountries(){
  }
  if(!list.length)box.textContent=lang('No results','نتیجه‌ای پیدا نشد')
  box.scrollTop=0
+}
+let step=1,chosen=new Set(),available=[]
+function initGuard(){
+ chosen=new Set((s.targets||'').split(',').filter(Boolean))
+ $('useKill').checked=!!s.kill
+ $('appSearch').value=''
+ available=JSON.parse(App.apps()).sort((a,b)=>Number(chosen.has(b.id))-Number(chosen.has(a.id))||a.name.localeCompare(b.name))
+ showApps();wizard()
+}
+function showApps(){
+ const box=$('appsList'),q=normalize($('appSearch').value)
+ box.replaceChildren()
+ for(const a of available){
+  if(q&&!normalize(a.name+a.id).includes(q))continue
+  let row=document.createElement('label'),check=document.createElement('input'),label=document.createElement('span'),sub=document.createElement('small')
+  check.type='checkbox';check.checked=chosen.has(a.id);check.value=a.id
+  check.onchange=()=>{if(check.checked)chosen.add(a.id);else chosen.delete(a.id);updateStatus()}
+  label.textContent=a.name;sub.textContent=a.id;sub.dir='ltr';label.append(document.createElement('br'),sub);row.append(check,label);box.append(row)
+ }
+ if(!box.children.length)box.textContent=lang('No apps found','برنامه‌ای پیدا نشد')
+ updateStatus()
+}
+function updateStatus(){
+ const keys=Object.keys(s).filter(k=>k.startsWith('lock_'))
+ $('recovery').hidden=!keys.length
+ $('locked').textContent=lang('Firewall entries · ','وضعیت فایروال · ')+keys.map(k=>s[k]==='error'?lang('Unverified','تأیید نشده'):s[k]==='pending'?lang('Pending','در انتظار'):s[k]).join('، ')
+ $('restore').textContent=lang('Restore access to all blocked apps','بازگرداندن دسترسی همه برنامه‌های مسدودشده')
+ $('restore').disabled=!!s.busy
+ $('guardInfo').textContent=((s.targets&&!s.usage)?lang('Usage access missing','مجوز دسترسی به مصرف لازم است'):s.kill?(s.active?lang('Kill Switch · Monitoring','قطع اضطراری · در حال پایش'):lang('Kill Switch · Monitoring paused','قطع اضطراری · پایش متوقف است')):lang('Alerts only · Configure protection','فقط هشدار · تنظیم محافظت'))+'  ›'
+ $('appCount').textContent=digits(String(chosen.size))
+ $('usageBtn').textContent=s.usage?lang('✓ Usage access enabled','✓ دسترسی به مصرف فعال است'):lang('Grant usage access ↗','اعطای دسترسی به مصرف ↗')
+ $('rootStatus').textContent=s.busy?lang('Waiting for Root…','در انتظار روت…'):s.rootState==='ready'?lang('Root check passed','بررسی روت موفق بود'):s.rootState==='failed'?lang('Root unavailable. Alerts only.','روت در دسترس نیست. فقط هشدار فعال است.'):lang('Off by default · Alerts only','پیش‌فرض خاموش · فقط هشدار')
+ $('testRoot').disabled=!!s.busy
+ $('useKill').disabled=!s.usage||!chosen.size||s.rootState!=='ready'||s.busy===true
+ if(!chosen.size||s.rootState!=='ready')$('useKill').checked=false
+ $('save').disabled=!!s.busy||!!(chosen.size&&!s.usage)
+ $('nextStep').disabled=step===2&&!!(s.busy||chosen.size&&!s.usage)
+}
+function wizard(){
+ const first=!s.setup
+ $('progress').textContent=first?digits(step+' / 3'):''
+ $('heading').textContent=first?[lang('Language','زبان'),lang('Choose apps','انتخاب برنامه‌ها'),lang('Countries & alerts','کشورها و هشدارها')][step-1]:t('Settings')
+ $('intro').hidden=first&&step!==1
+ $('languageCard').hidden=first&&step!==1
+ $('guardSettings').hidden=first&&step!==2
+ $('normal').hidden=$('countryCard').hidden=$('save').hidden=first&&step!==3
+ $('backStep').hidden=!first||step===1
+ $('nextStep').hidden=!first||step===3
+ $('nextStep').textContent=lang('Continue','ادامه')
+ $('backStep').textContent=lang('Back','بازگشت')
+ $('appTitle').textContent=lang('Selected apps','برنامه‌های منتخب')
+ $('appSearch').placeholder=lang('Search apps','جست‌وجوی برنامه‌ها')
+ $('usageHelp').textContent=lang('Select apps and grant usage access to detect the foreground app locally. Leave empty for general alerts only.','برای تشخیص برنامه روی صفحه، برنامه‌ها را انتخاب کنید و دسترسی به مصرف را بدهید. تشخیص روی گوشی انجام می‌شود. بدون انتخاب برنامه فقط هشدار عمومی دارید.')
+ $('modeHelp').textContent=lang('Without Root, use your VPN settings → Always-on VPN → Block connections without VPN. This affects the whole profile and cannot filter countries.','بدون روت، در تنظیمات VPN خودتان، «VPN همیشه روشن» و «مسدود کردن اتصال بدون VPN» را فعال کنید. این تنظیم برای کل پروفایل است و کشور را فیلتر نمی‌کند.')
+ $('vpnSettings').textContent=lang('Android VPN settings ↗','تنظیمات VPN اندروید ↗')
+ $('rootHelp').textContent=lang('Root only. If VPN is absent or the detected country is restricted, block outgoing IPv4 and IPv6 for the selected foreground app until you restore access manually. Restore before uninstalling. Detection can lag. This app and selected apps must use the same VPN route.','فقط با روت. اگر VPN وصل نباشد یا کشور غیرمجاز تشخیص داده شود، ارتباط خروجی IPv4 و IPv6 برنامه منتخب روی صفحه تا رفع دستی محدودیت مسدود می‌شود. پیش از حذف برنامه دسترسی را بازگردانید. تشخیص ممکن است تأخیر داشته باشد. مسیر VPN برنامه منتخب و دیدبان باید یکسان باشد.')
+ $('testRoot').textContent=lang('Request Root & check firewall','درخواست روت و بررسی فایروال')
+ $('killText').textContent=lang('Enable Kill Switch','فعال‌سازی قطع اضطراری')
+ if(first&&step===3){$('picker').hidden=false;renderCountries()}
+ updateStatus();scrollTo(0,0)
 }
 function localize(){
  renderCountries()
@@ -221,7 +307,7 @@ function localize(){
 }
 function languageChanged(){
  fa=$('language').value==='fa'
- App.language(fa);localize();refresh(true)
+ App.language(fa);localize();wizard();showApps();refresh(true)
 }
 function go(i){
  page=s.setup?i:2
@@ -233,12 +319,14 @@ function go(i){
  $('save').textContent=s.setup?t("Save settings"):t("Start monitoring")
  $('interval').value=s.seconds||60
  selected=new Set((s.blocked||'').split(',').filter(Boolean));$('picker').hidden=true;$('search').value='';renderCountries()
+ initGuard()
  for(let k of ['alerts','map','vpnAlert'])$(k).classList.toggle('yes',s[k]!==false)
  }
  scrollTo(0,0);refresh(true)
 }
 function flip(k){$(k).classList.toggle('yes')}
 function saveSettings(){
+ App.targets([...chosen].join(','),$('useKill').checked)
  App.configure(+$('interval').value,$('alerts').classList.contains('yes'),$('map').classList.contains('yes'),$('vpnAlert').classList.contains('yes'),Array.from(selected).sort().join(','))
  if(!s.setup)App.start()
  s=JSON.parse(App.state());go(0)
@@ -284,7 +372,7 @@ function rows(id,data){
  }}
 function refresh(force){
  let raw=App.state();if(!force&&raw===last)return
- const previous=s.ip;last=raw;s=JSON.parse(raw);
+ const previous=s.ip;last=raw;s=JSON.parse(raw);updateStatus();
  document.body.classList.toggle('live',!!s.active&&!s.error)
  if(previous&&previous!==s.ip){$('ip').classList.remove('changed');void $('ip').offsetWidth;$('ip').classList.add('changed')}
  let o=JSON.parse(s.current||'{}'),log=JSON.parse(s.history||'[]')
@@ -292,8 +380,9 @@ function refresh(force){
  if(page===2)return
  const warnings=[]
  if(!s.allowed||s.warningDisabled)warnings.push(lang('Enable notifications and the VPN and country alerts channel in Android settings.','اعلان‌ها و کانال هشدارهای VPN و کشور را در تنظیمات اندروید فعال کنید.'))
- if(s.active&&s.lost&&!s.vpn&&s.vpnAlert!==false)warnings.push(lang('VPN disconnected','اتصال VPN قطع شد'))
- if(s.active&&o.code&&(s.blocked||'').split(',').includes(o.code)){
+ if(s.active&&s.targets&&s.error)warnings.push(lang('Country check failed. Only VPN state is available.','بررسی کشور ناموفق بود. فقط وضعیت VPN در دسترس است.'))
+ if(s.active&&!s.targets&&s.lost&&!s.vpn&&s.vpnAlert!==false)warnings.push(lang('VPN disconnected','اتصال VPN قطع شد'))
+ if(s.active&&!s.targets&&o.code&&(s.blocked||'').split(',').includes(o.code)){
   const r=regions.find(x=>x[0]===o.code)
   warnings.push(lang('Last IP in restricted country · ','آخرین IP در کشور غیرمجاز · ')+(r?nameOf(r):o.country))
  }
