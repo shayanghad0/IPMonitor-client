@@ -12,3 +12,10 @@ Xray-core 676eaf66f8f0, MPL 2.0. Source: https://github.com/XTLS/Xray-core/tree/
 The JNI modules are separate shared libraries. To relink, replace vendor/xray.jar
 and vendor/jni/<abi>/libgojni.so with compatible versions and run Build-APK.bat.
 Modification and reverse engineering for debugging such changes are permitted.
+
+DM Sans (Latin) and Vazirmatn (Arabic) variable fonts via Fontsource
+https://fontsource.org/ | SIL OFL 1.1, see DM-Sans-OFL.txt and Vazirmatn-OFL.txt.
+Local square flags from https://github.com/lipis/flag-icons (7.3.2, MIT).
+Geography made with Natural Earth, public domain, www.naturalearthdata.com.
+The offline map uses simplified ne_50m_land coastlines and ne_50m_populated_places_simple.
+The light texture and connection paths are decorative.
