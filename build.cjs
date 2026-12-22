@@ -8,13 +8,13 @@ if(!pass)throw new Error('Use Build-Release.bat or provide IPMONITOR_SIGN_PASS')
 delete process.env.IPMONITOR_SIGN_PASS
 fs.rmSync('out',{recursive:true,force:true});fs.mkdirSync('out/classes',{recursive:true})
 run(tool('aapt'),'package','-f','-M','AndroidManifest.xml','-S','res','-A','assets','-I',lib,'-F','out/raw.apk','-J','out')
-run(p.join(j,'javac'),'-encoding','UTF-8','-g:none','-source','8','-target','8','-bootclasspath',lib+p.delimiter+p.join(b,'core-lambda-stubs.jar'),'-classpath','vendor/config.jar'+p.delimiter+'vendor/xray.jar','-d','out/classes','Wire.java','ProbeGate.java','Vault.java','Catalog.java','Servers.java','ProxyProfile.java','XEngine.java','ExitProbe.java','Profile.java','GoBackend.java','Main.java','Monitor.java','Rules.java','Guard.java','Policy.java','out/R.java')
+run(p.join(j,'javac'),'-encoding','UTF-8','-g:none','-source','8','-target','8','-bootclasspath',lib+p.delimiter+p.join(b,'core-lambda-stubs.jar'),'-classpath','vendor/config.jar'+p.delimiter+'vendor/xray.jar','-d','out/classes','Wire.java','ProbeGate.java','Vault.java','Catalog.java','Servers.java','ProxyProfile.java','XEngine.java','ExitProbe.java','Profile.java','GoBackend.java','Main.java','UiClient.java','Monitor.java','Rules.java','Guard.java','Policy.java','out/R.java')
 run(p.join(j,'jar'),'cf','out/app.jar','-C','out/classes','.')
 java('-cp',p.join(b,'lib','d8.jar'),'com.android.tools.r8.D8','--release','--min-api','26','--lib',lib,'--output','out','out/app.jar','vendor/config.jar','vendor/xray.jar')
 fs.cpSync('vendor/jni','out/lib',{recursive:true})
 process.chdir('out');run(tool('aapt'),'add','raw.apk','classes.dex',...fs.readdirSync('lib').flatMap(a=>fs.readdirSync('lib/'+a).map(n=>'lib/'+a+'/'+n)));run(tool('zipalign'),'-P','16','-f','4','raw.apk','aligned.apk')
 
-const output='../IPMonitor-1.6.2-Release.apk'
+const output='../IPMonitor-1.7.1-Release.apk'
 const sign=(...args)=>java('-jar',p.join(b,'lib','apksigner.jar'),...args)
 process.env.IPMONITOR_SIGN_PASS=pass
 try{
