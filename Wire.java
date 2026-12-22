@@ -12,6 +12,12 @@ import com.wireguard.android.backend.GoBackend;
 
 public final class Wire extends VpnService {
  static volatile Config config;
+ static volatile ProxyProfile proxy;
+ static boolean loaded(){return config!=null||proxy!=null;}
+ static String kind(){ProxyProfile active=proxy;return active==null?(config==null?"VPN":"WireGuard"):active.protocol.toUpperCase(java.util.Locale.ROOT);}
+ private XEngine xray;
+ private boolean forwarding;
+ private ProxyProfile selectedProxy;
  static volatile String status="idle";
  static volatile boolean running;
  static volatile String location="";
@@ -20,7 +26,7 @@ public final class Wire extends VpnService {
   public void onLost(Network n){
    final int token=generation;
    try{loop.execute(()->{
-    if(!closed&&token==generation&&handle>=0){
+    if(!closed&&token==generation&&(handle>=0||xray!=null)){
      generation++;
      block("failure",tr("Network lost · reconnect manually","شبکه قطع شد · دوباره متصل شوید"));
     }
@@ -37,12 +43,12 @@ public final class Wire extends VpnService {
  private String tr(String en,String fa){return p.getBoolean("fa",false)?fa:en;}
  public void onCreate(){
   p=getSharedPreferences("ip",0);nm=getSystemService(NotificationManager.class);
-  nm.createNotificationChannel(new NotificationChannel("wire","WireGuard",2));
-  nm.createNotificationChannel(new NotificationChannel("wire_alert","WireGuard alerts",4));
+  nm.createNotificationChannel(new NotificationChannel("wire","VPN",2));
+  nm.createNotificationChannel(new NotificationChannel("wire_alert","VPN alerts",4));
  }
  Notification message(String text,boolean alert){
   return new Notification.Builder(this,alert?"wire_alert":"wire").setSmallIcon(R.drawable.radar)
-   .setContentTitle("IP Monitor • WireGuard").setContentText(text)
+   .setContentTitle("IP Monitor • "+kind()).setContentText(text)
    .setStyle(new Notification.BigTextStyle().bigText(text))
    .setOngoing(!alert).setAutoCancel(alert).setContentIntent(PendingIntent.getActivity(this,24,new Intent(this,Main.class),PendingIntent.FLAG_IMMUTABLE)).build();
  }
@@ -62,13 +68,17 @@ public final class Wire extends VpnService {
   return START_STICKY;
  }
  private void halt(){
+  forwarding=false;
+  if(xray!=null){xray.stop();xray=null;}
   if(handle>=0){GoBackend.wgTurnOff(handle);handle=-1;}
  }
  private void block(String why,String text){
   if(closed)return;
+  if(xray!=null&&tun!=null)try{establish(null);}catch(Exception ignored){}
+  boolean wasXray=xray!=null;
   halt();
   // Replace the route with a fresh non-forwarding interface to discard queued traffic.
-  if(tun!=null&&!closed)try{establish(null);}catch(Exception ignored){}
+  if(!wasXray&&tun!=null&&!closed)try{establish(null);}catch(Exception ignored){}
   if(closed)return;
   status=tun==null?"failed":why;
   String detail=(tun==null?tr("No protection · ","محافظت برقرار نشد · "):tr("Traffic paused · ","ترافیک متوقف شد · "))+text;
@@ -77,10 +87,14 @@ public final class Wire extends VpnService {
  private void establish(Config cfg)throws Exception{
   String ids=p.getString("targets","");
   if(ids.isEmpty())throw new IOException();
-  Builder b=new Builder().setSession("IP Monitor • WireGuard").setBlocking(true).addAllowedApplication(getPackageName());
+  Builder b=new Builder().setSession("IP Monitor • "+kind()).setBlocking(selectedProxy==null);
+  if(selectedProxy==null)b.addAllowedApplication(getPackageName());
   for(String id:ids.split(","))b.addAllowedApplication(id);
   b.addRoute("0.0.0.0",0).addRoute("::",0);
-  if(cfg==null)b.addAddress("192.0.2.1",32);
+  if(selectedProxy!=null){
+   b.addAddress("172.29.231.1",30).addAddress("fd78:3b17:215::1",126)
+    .addDnsServer("1.1.1.1").addDnsServer("9.9.9.9").setMtu(1400);
+  }else if(cfg==null)b.addAddress("192.0.2.1",32);
   else{
    com.wireguard.config.Interface inf=cfg.getInterface();
    for(InetNetwork addr:inf.getAddresses())b.addAddress(addr.getAddress(),addr.getMask());
@@ -97,6 +111,14 @@ public final class Wire extends VpnService {
   if(closed||token!=generation)return;
   try{
    halt();
+   selectedProxy=proxy;
+   if(selectedProxy!=null){
+    establish(null);
+    if(closed)return;
+    // Leave the selected app routes unread while verifying the proxy exit.
+    xray=new XEngine();xray.start(this,selectedProxy,-1);
+    status="checking";loop.schedule(()->probe(token),300,TimeUnit.MILLISECONDS);return;
+   }
    Config cfg=config;
    if(cfg==null){establish(null);block("missing",tr("Import profile","فایل را وارد کنید"));return;}
    String userspace=cfg.toWgUserspaceString();
@@ -112,9 +134,11 @@ public final class Wire extends VpnService {
   }catch(Exception|LinkageError err){block("failure",tr("Tunnel unavailable","تونل در دسترس نیست"));}
  }
  private void probe(int token){
-  if(closed||token!=generation||handle<0)return;
+  if(closed||token!=generation||(handle<0&&xray==null))return;
   HttpURLConnection c=null;
   try{
+   JSONObject o;
+   if(xray!=null)o=xray.check();else{
    ConnectivityManager cm=getSystemService(ConnectivityManager.class);
    Network n=cm.getActiveNetwork();
    NetworkCapabilities caps=cm.getNetworkCapabilities(n);
@@ -127,7 +151,9 @@ public final class Wire extends VpnService {
     String line;while((line=in.readLine())!=null){buf.append(line);if(buf.length()>65536)throw new IOException();}
    }
    if(closed||token!=generation)return;
-   JSONObject o=new JSONObject(buf.toString());
+   o=new JSONObject(buf.toString());
+   }
+   if(closed||token!=generation)return;
    String code=o.getString("country_code"),ip=o.getString("ip");
    if(!o.optBoolean("success")||!code.matches("[A-Z]{2}")||!ip.matches("[A-Fa-f0-9:.]{3,45}"))throw new IOException();
    location=ip+" • "+code;
@@ -144,9 +170,19 @@ public final class Wire extends VpnService {
    }
    e.apply();
    if(forbidden)return;
+   if(xray!=null&&!forwarding){
+    xray.stop();
+    // Discard packets queued during validation; Android swaps TUN routes on establish.
+    establish(null);
+    if(closed||token!=generation)return;
+    xray.start(this,selectedProxy,tun.getFd());
+    forwarding=true;
+    loop.schedule(()->probe(token),600,TimeUnit.MILLISECONDS);
+    return;
+   }
    status="up";nm.cancel(22);nm.notify(21,message(location,false));
    loop.schedule(()->probe(token),p.getInt("seconds",60),TimeUnit.SECONDS);
-  }catch(Exception err){
+  }catch(Exception|LinkageError err){
    if(!closed&&token==generation)block("failure",tr("VPN or country check failed","بررسی VPN یا کشور ناموفق بود"));
   }finally{if(c!=null)c.disconnect();}
  }
