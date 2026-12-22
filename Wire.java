@@ -1,4 +1,4 @@
-package dev.mint.ipmonitor;
+package dev.mint.ipmonitor.release;
 import android.app.*;
 import android.content.*;
 import android.net.*;
@@ -19,7 +19,14 @@ public final class Wire extends VpnService {
  private boolean forwarding;
  private ProxyProfile selectedProxy;
  static volatile String status="idle";
- static volatile boolean running;
+ static final String DISCONNECT="dev.mint.ipmonitor.release.DISCONNECT";
+ static volatile boolean running,stopping;
+ private static volatile Wire owner;
+ private final Handler main=new Handler(Looper.getMainLooper());
+ private volatile ProbeGate gate=new ProbeGate();
+ private volatile boolean destroyed;
+ private boolean cleaning;
+ private volatile boolean revoked;
  static volatile String location="";
  private final ScheduledThreadPoolExecutor loop=new ScheduledThreadPoolExecutor(1);
  private final ConnectivityManager.NetworkCallback links=new ConnectivityManager.NetworkCallback(){
@@ -42,6 +49,7 @@ public final class Wire extends VpnService {
  private NotificationManager nm;
  private String tr(String en,String fa){return p.getBoolean("fa",false)?fa:en;}
  public void onCreate(){
+  owner=this;stopping=false;
   p=getSharedPreferences("ip",0);nm=getSystemService(NotificationManager.class);
   nm.createNotificationChannel(new NotificationChannel("wire","VPN",2));
   nm.createNotificationChannel(new NotificationChannel("wire_alert","VPN alerts",4));
@@ -53,8 +61,13 @@ public final class Wire extends VpnService {
    .setOngoing(!alert).setAutoCancel(alert).setContentIntent(PendingIntent.getActivity(this,24,new Intent(this,Main.class),PendingIntent.FLAG_IMMUTABLE)).build();
  }
  public int onStartCommand(Intent intent,int flags,int id){
+  if(intent!=null&&DISCONNECT.equals(intent.getAction())){
+   shutdown(false);return START_NOT_STICKY;
+  }
+  if(cleaning||destroyed)return START_NOT_STICKY;
+  if(closed){closed=false;revoked=false;gate=new ProbeGate();}
   if(!p.getBoolean("integrated",false)||p.getString("targets","").isEmpty()){stopSelf();return START_NOT_STICKY;}
-  running=true;status="starting";location="";
+  stopping=false;running=true;status="starting";location="";
   startForeground(21,message(tr("Setting up routes…","راه‌اندازی مسیرها…"),false));
   if(!watching){
    try{
@@ -91,6 +104,7 @@ public final class Wire extends VpnService {
   nm.notify(21,message(detail,false));nm.notify(22,message(detail,true));
  }
  private synchronized void establish(Config cfg)throws Exception{
+  if(closed)throw new InterruptedIOException();
   String ids=p.getString("targets","");
   if(ids.isEmpty())throw new IOException();
   Builder b=new Builder().setSession("IP Monitor • "+kind()).setBlocking(selectedProxy==null);
@@ -141,15 +155,16 @@ public final class Wire extends VpnService {
  }
  private void probe(int token){
   if(closed||token!=generation||(handle<0&&xray==null))return;
-  HttpURLConnection c=null;
+  HttpURLConnection c=null;Closeable cancel=null;ProbeGate current=gate;
   try{
    JSONObject o;
-   if(xray!=null)o=xray.check();else{
+   if(xray!=null)o=xray.check(current);else{
    ConnectivityManager cm=getSystemService(ConnectivityManager.class);
    Network n=cm.getActiveNetwork();
    NetworkCapabilities caps=cm.getNetworkCapabilities(n);
    if(n==null||caps==null||!caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN))throw new IOException();
    c=(HttpURLConnection)n.openConnection(new URL("https://ipwho.is/"));
+   cancel=c::disconnect;current.attach(cancel);
    c.setConnectTimeout(6000);c.setReadTimeout(6000);c.setUseCaches(false);c.setInstanceFollowRedirects(false);
    c.setRequestProperty("Cache-Control","no-cache");
    StringBuilder buf=new StringBuilder();
@@ -191,19 +206,47 @@ public final class Wire extends VpnService {
    loop.schedule(()->probe(token),p.getInt("seconds",60),TimeUnit.SECONDS);
   }catch(Exception|LinkageError err){
    if(!closed&&token==generation)block("failure",tr("VPN or country check failed","بررسی VPN یا کشور ناموفق بود"));
-  }finally{if(c!=null)c.disconnect();}
+  }finally{if(cancel!=null)current.detach(cancel);if(c!=null)c.disconnect();}
  }
- public void onRevoke(){
-  status="revoked";
-  nm.notify(22,message(tr("VPN revoked. Routes no longer protected.","مجوز VPN لغو شد. حفاظت مسیر متوقف شد."),true));
-  stopSelf();
+ @Override public void onRevoke(){
+  main.post(()->shutdown(true));
  }
- public void onDestroy(){
-  closed=true;generation++;running=false;
-  if(watching)getSystemService(ConnectivityManager.class).unregisterNetworkCallback(links);
+ private void shutdown(boolean lostPermission){
+  if(cleaning||closed)return;
+  cleaning=true;closed=true;revoked=lostPermission;generation++;
+  if(owner==this){stopping=true;status="stopping";location="";}
+  if(watching){
+   try{getSystemService(ConnectivityManager.class).unregisterNetworkCallback(links);}
+   catch(RuntimeException ignored){}
+   watching=false;
+  }
+  loop.getQueue().clear();
+  // Do not wait for onDestroy: Android can keep VpnService bound while TUN exists.
+  ProbeGate pending=gate;
+  new Thread(pending::cancel,"cancel-vpn-check").start();
+  loop.execute(()->{
+   try{halt();}
+   finally{
+    ParcelFileDescriptor fd=tun;tun=null;
+    if(fd!=null)try{fd.close();}catch(IOException ignored){}
+    main.post(this::finished);
+   }
+  });
+ }
+ private void finished(){
+  cleaning=false;
+  if(owner!=this)return;
+  if(!destroyed)stopForeground(STOP_FOREGROUND_REMOVE);
+  nm.cancel(21);nm.cancel(22);nm.cancel(23);
+  location="";status=revoked?"revoked":"idle";running=false;stopping=false;
+  if(revoked)nm.notify(22,message(tr("VPN revoked. Routes no longer protected.","مجوز VPN لغو شد. حفاظت مسیر متوقف شد."),true));
+  if(!destroyed)stopSelf();else owner=null;
+ }
+ @Override public void onDestroy(){
+  destroyed=true;
+  if(closed&&!cleaning&&owner==this)owner=null;
+  shutdown(false);
   loop.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
-  if(!"revoked".equals(status))status="idle";
-  loop.execute(()->{halt();if(tun!=null)try{tun.close();}catch(IOException ignored){}});
   loop.shutdown();
   super.onDestroy();
  }

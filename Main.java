@@ -1,4 +1,4 @@
-package dev.mint.ipmonitor;
+package dev.mint.ipmonitor.release;
 import android.app.*;
 import android.content.*;
 import android.os.*;
@@ -12,11 +12,12 @@ public class Main extends Activity {
   super.onCreate(b);Servers.init(this);
   prefs=getSharedPreferences("ip",0);
   getWindow().setStatusBarColor(0xff0a0c0e);
+  WebView.setWebContentsDebuggingEnabled(false);
   w=new WebView(this);w.setBackgroundColor(0xff0a0c0e);
   setContentView(w);
   if(Build.VERSION.SDK_INT>=35)w.setOnApplyWindowInsetsListener((v,i)->{android.graphics.Insets a=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(a.left,a.top,a.right,a.bottom);return i;});
   w.getSettings().setJavaScriptEnabled(true);
-  w.getSettings().setUserAgentString(w.getSettings().getUserAgentString()+" IPMonitor/1.6 (dev.mint.ipmonitor)");
+  w.getSettings().setUserAgentString(w.getSettings().getUserAgentString()+" IPMonitor/1.6.2 (dev.mint.ipmonitor.release)");
   w.getSettings().setAllowFileAccess(false);w.getSettings().setAllowContentAccess(false);
   w.setWebViewClient(new WebViewClient(){public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return true;}});
   w.addJavascriptInterface(this,"App");
@@ -27,7 +28,7 @@ public class Main extends Activity {
   }catch(Exception e){throw new RuntimeException(e);}
  }
  @JavascriptInterface public String state(){
-  try{ProxyProfile current=Wire.proxy;NotificationChannel warnings=getSystemService(NotificationManager.class).getNotificationChannel("warnings");return new JSONObject(prefs.getAll()).put("pool",Servers.state()).put("noTLS",current!=null&&"none".equals(current.outbound.getJSONObject("streamSettings").getString("security"))).put("wire",Wire.status).put("wireRunning",Wire.running).put("profile",Wire.loaded()).put("kind",Wire.kind()).put("wireIP",Wire.location).put("usage",Guard.access(this)).put("busy",Guard.busy).put("warningDisabled",warnings!=null&&warnings.getImportance()==0).put("active",Monitor.active).put("vpn",Monitor.vpn(this)).put("allowed",getSystemService(NotificationManager.class).areNotificationsEnabled()).toString();}catch(Exception e){return "{}";}
+  try{ProxyProfile current=Wire.proxy;NotificationChannel warnings=getSystemService(NotificationManager.class).getNotificationChannel("warnings");return new JSONObject(prefs.getAll()).put("pool",Servers.state()).put("noTLS",current!=null&&"none".equals(current.outbound.getJSONObject("streamSettings").getString("security"))).put("wire",Wire.stopping?"stopping":Wire.status).put("wireRunning",Wire.running).put("profile",Wire.loaded()).put("kind",Wire.kind()).put("wireIP",Wire.location).put("usage",Guard.access(this)).put("busy",Guard.busy).put("warningDisabled",warnings!=null&&warnings.getImportance()==0).put("active",Monitor.active).put("vpn",Monitor.vpn(this)).put("allowed",getSystemService(NotificationManager.class).areNotificationsEnabled()).toString();}catch(Exception e){return "{}";}
  }
  @JavascriptInterface public void ping(String id){Servers.ping(this,id);}
  @JavascriptInterface public void useServer(String id){Servers.choose(this,id);}
@@ -63,6 +64,7 @@ public class Main extends Activity {
  });}
  void toast(String en,String fa){runOnUiThread(()->android.widget.Toast.makeText(this,prefs.getBoolean("fa",false)?fa:en,android.widget.Toast.LENGTH_LONG).show());}
  void prepareWire(){
+  if(Wire.stopping)return;
   try{
    Intent consent=android.net.VpnService.prepare(this);
    if(consent!=null)startActivityForResult(consent,71);
@@ -76,7 +78,7 @@ public class Main extends Activity {
  protected void onActivityResult(int id,int result,Intent data){
   super.onActivityResult(id,result,data);
   if(id==71){
-   if(result==RESULT_OK)startForegroundService(new Intent(this,Wire.class));
+   if(result==RESULT_OK&&!Wire.stopping)startForegroundService(new Intent(this,Wire.class));
    else toast("VPN permission denied","مجوز VPN داده نشد");
   }
   if(id!=70||result!=RESULT_OK||data==null||data.getData()==null)return;
@@ -85,7 +87,7 @@ public class Main extends Activity {
  @JavascriptInterface public void disconnect(){runOnUiThread(()->{
   boolean fa=prefs.getBoolean("fa",false);
   new AlertDialog.Builder(this).setMessage(fa?"با قطع تونل، برنامه‌های منتخب ممکن است از اینترنت مستقیم استفاده کنند. ادامه می‌دهید؟":"Stopping the tunnel may restore direct internet for selected apps. Continue?")
-   .setNegativeButton(android.R.string.cancel,null).setPositiveButton(android.R.string.ok,(d,i)->stopService(new Intent(this,Wire.class))).show();
+   .setNegativeButton(android.R.string.cancel,null).setPositiveButton(android.R.string.ok,(d,i)->startService(new Intent(this,Wire.class).setAction(Wire.DISCONNECT))).show();
  });}
  @JavascriptInterface public String apps(){return Guard.apps(this);}
  @JavascriptInterface public void usage(){openSettings("android.settings.USAGE_ACCESS_SETTINGS");}

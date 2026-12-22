@@ -1,4 +1,4 @@
-package dev.mint.ipmonitor;
+package dev.mint.ipmonitor.release;
 import javax.net.ssl.*;
 import java.net.*;
 import java.io.*;
@@ -8,9 +8,11 @@ import org.json.JSONObject;
 
 // The local listener has one fixed upstream. TLS still terminates at the IP service.
 final class ExitProbe {
- static JSONObject read(int port)throws Exception{
+ static JSONObject read(int port,ProbeGate gate)throws Exception{
   String name="ipwho.is";
   try(Socket local=new Socket()){
+   gate.attach(local);
+   try{
    local.connect(new InetSocketAddress("127.0.0.1",port),2500);
    local.setSoTimeout(9000);
    SSLSocketFactory factory=(SSLSocketFactory)SSLSocketFactory.getDefault();
@@ -21,6 +23,7 @@ final class ExitProbe {
     socket.getOutputStream().write(("GET / HTTP/1.1\r\nHost: "+name+"\r\nConnection: close\r\nCache-Control: no-cache\r\nAccept: application/json\r\nAccept-Encoding: identity\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
     return response(new BufferedInputStream(socket.getInputStream()));
    }
+   }finally{gate.detach(local);}
   }
  }
  static String line(InputStream in)throws Exception{

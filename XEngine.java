@@ -1,4 +1,4 @@
-package dev.mint.ipmonitor;
+package dev.mint.ipmonitor.release;
 import android.content.Context;
 import libv2ray.*;
 import java.net.*;
@@ -24,9 +24,9 @@ final class XEngine {
   controller.startLoop(profile.config(local,fd>=0),Math.max(fd,0));
   if(!controller.getIsRunning())throw new IOException();
  }
- JSONObject check()throws Exception{
+ JSONObject check(ProbeGate gate)throws Exception{
   if(controller==null||!controller.getIsRunning())throw new IOException();
-  return ExitProbe.read(local);
+  return ExitProbe.read(local,gate);
  }
  void stop(){
   if(controller!=null)try{controller.stopLoop();}catch(Exception ignored){}
