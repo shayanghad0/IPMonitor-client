@@ -1,4 +1,4 @@
-package dev.mint.ipmonitor;
+package dev.mint.ipmonitor.release;
 import java.util.Base64;
 import org.json.*;
 import java.io.*;

@@ -1,4 +1,4 @@
-package dev.mint.ipmonitor;
+package dev.mint.ipmonitor.release;
 class RuleTest {
  public static void main(String[] args){
   Rules r=new Rules();

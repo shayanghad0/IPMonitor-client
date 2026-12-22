@@ -1,4 +1,4 @@
-package dev.mint.ipmonitor;
+package dev.mint.ipmonitor.release;
 public class PolicyTest {
  public static void main(String[] args) {
   assert Policy.selected("one,two","two");
