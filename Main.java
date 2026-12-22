@@ -16,7 +16,7 @@ public class Main extends Activity {
   setContentView(w);
   if(Build.VERSION.SDK_INT>=35)w.setOnApplyWindowInsetsListener((v,i)->{android.graphics.Insets a=i.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout());v.setPadding(a.left,a.top,a.right,a.bottom);return i;});
   w.getSettings().setJavaScriptEnabled(true);
-  w.getSettings().setUserAgentString(w.getSettings().getUserAgentString()+" IPMonitor/1.3 (dev.mint.ipmonitor)");
+  w.getSettings().setUserAgentString(w.getSettings().getUserAgentString()+" IPMonitor/1.4 (dev.mint.ipmonitor)");
   w.getSettings().setAllowFileAccess(false);w.getSettings().setAllowContentAccess(false);
   w.setWebViewClient(new WebViewClient(){public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return true;}});
   w.addJavascriptInterface(this,"App");
@@ -27,24 +27,74 @@ public class Main extends Activity {
   }catch(Exception e){throw new RuntimeException(e);}
  }
  @JavascriptInterface public String state(){
-  try{NotificationChannel warnings=getSystemService(NotificationManager.class).getNotificationChannel("warnings");return new JSONObject(prefs.getAll()).put("usage",Guard.access(this)).put("busy",Guard.busy).put("warningDisabled",warnings!=null&&warnings.getImportance()==0).put("active",Monitor.active).put("vpn",Monitor.vpn(this)).put("allowed",getSystemService(NotificationManager.class).areNotificationsEnabled()).toString();}catch(Exception e){return "{}";}
+  try{NotificationChannel warnings=getSystemService(NotificationManager.class).getNotificationChannel("warnings");return new JSONObject(prefs.getAll()).put("wire",Wire.status).put("wireRunning",Wire.running).put("profile",Wire.config!=null).put("wireIP",Wire.location).put("usage",Guard.access(this)).put("busy",Guard.busy).put("warningDisabled",warnings!=null&&warnings.getImportance()==0).put("active",Monitor.active).put("vpn",Monitor.vpn(this)).put("allowed",getSystemService(NotificationManager.class).areNotificationsEnabled()).toString();}catch(Exception e){return "{}";}
  }
+ @JavascriptInterface public void profile(){runOnUiThread(()->{
+  try{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),70);}
+  catch(Exception e){toast("No file picker","انتخاب فایل در دسترس نیست");}
+ });}
+ void toast(String en,String fa){runOnUiThread(()->android.widget.Toast.makeText(this,prefs.getBoolean("fa",false)?fa:en,android.widget.Toast.LENGTH_LONG).show());}
+ void prepareWire(){
+  try{
+   Intent consent=android.net.VpnService.prepare(this);
+   if(consent!=null)startActivityForResult(consent,71);
+   else startForegroundService(new Intent(this,Wire.class));
+  }catch(Exception e){toast("Check Android VPN settings","تنظیمات VPN اندروید را بررسی کنید");}
+ }
+ public void onRequestPermissionsResult(int id,String[] perms,int[] result){
+  super.onRequestPermissionsResult(id,perms,result);
+  if(id==72)prepareWire();
+ }
+ protected void onActivityResult(int id,int result,Intent data){
+  super.onActivityResult(id,result,data);
+  if(id==71){
+   if(result==RESULT_OK)startForegroundService(new Intent(this,Wire.class));
+   else toast("VPN permission denied","مجوز VPN داده نشد");
+  }
+  if(id!=70||result!=RESULT_OK||data==null||data.getData()==null)return;
+  Wire.config=null;
+  new Thread(()->{
+   try(java.io.InputStream in=getContentResolver().openInputStream(data.getData())){
+    java.io.ByteArrayOutputStream buf=new java.io.ByteArrayOutputStream();
+    byte[] b=new byte[2048];int count;
+    while((count=in.read(b))!=-1){if(buf.size()+count>65536)throw new java.io.IOException();buf.write(b,0,count);}
+    Wire.config=Profile.parse(buf.toByteArray());
+    toast("WireGuard profile loaded","تنظیمات وایرگارد بارگذاری شد");
+   }catch(Exception|LinkageError e){toast("Use a single-peer full-tunnel WireGuard profile with DNS and numeric Endpoint","فایل تک‌سرور با DNS، مسیر کامل و IP عددی سرور لازم است");}
+  }).start();
+ }
+ @JavascriptInterface public void disconnect(){runOnUiThread(()->{
+  boolean fa=prefs.getBoolean("fa",false);
+  new AlertDialog.Builder(this).setMessage(fa?"با قطع تونل، برنامه‌های منتخب ممکن است از اینترنت مستقیم استفاده کنند. ادامه می‌دهید؟":"Stopping the tunnel may restore direct internet for selected apps. Continue?")
+   .setNegativeButton(android.R.string.cancel,null).setPositiveButton(android.R.string.ok,(d,i)->stopService(new Intent(this,Wire.class))).show();
+ });}
  @JavascriptInterface public String apps(){return Guard.apps(this);}
  @JavascriptInterface public void usage(){openSettings("android.settings.USAGE_ACCESS_SETTINGS");}
  @JavascriptInterface public void vpnSettings(){openSettings("android.settings.VPN_SETTINGS");}
  void openSettings(String action){runOnUiThread(()->{try{startActivity(new Intent(action));}catch(Exception e){startActivity(new Intent("android.settings.SETTINGS"));}});}
  @JavascriptInterface public void checkRoot(){Guard.test(prefs);}
  @JavascriptInterface public void unlock(){Guard.unlock(prefs);}
- @JavascriptInterface public void targets(String list,boolean kill){
+ @JavascriptInterface public void targets(String list,boolean kill,boolean integrated){
+  if(Wire.running)return;
+  if(!integrated)Wire.config=null;
+  prefs.edit().putBoolean("integrated",integrated).apply();
   prefs.edit().putString("targets",list).putBoolean("kill",kill&&!list.isEmpty()&&Guard.access(this)&&"ready".equals(prefs.getString("rootState",""))).apply();
  }
- @JavascriptInterface public void language(boolean fa){prefs.edit().putBoolean("fa",fa).apply();if(Monitor.active)start();}
+ @JavascriptInterface public void language(boolean fa){prefs.edit().putBoolean("fa",fa).apply();if(Monitor.active&&!prefs.getBoolean("integrated",false))start();}
  @JavascriptInterface public void configure(int seconds,boolean alerts,boolean map,boolean vpnAlert,String blocked){
   if(!blocked.isEmpty()&&!blocked.matches("[A-Z]{2}(,[A-Z]{2}){0,249}"))return;
   prefs.edit().putBoolean("vpnAlert",vpnAlert).putString("blocked",blocked).putInt("seconds",Math.max(15,seconds)).putBoolean("alerts",alerts).putBoolean("map",map).putBoolean("setup",true).apply();
-  if(Monitor.active)start();
+  if(Monitor.active&&!prefs.getBoolean("integrated",false))start();
  }
  @JavascriptInterface public void start(){runOnUiThread(()->{
+  if(prefs.getBoolean("integrated",false)){
+   stopService(new Intent(this,Monitor.class));
+   if(Wire.config==null||prefs.getString("targets","").isEmpty()){toast("Select apps and import a WireGuard profile","برنامه‌ها و فایل وایرگارد را انتخاب کنید");return;}
+   if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0)requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},72);
+   else prepareWire();
+   return;
+  }
+  if(Wire.running)return;
   if(Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=0)requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},7);
   startForegroundService(new Intent(this,Monitor.class));
  });}

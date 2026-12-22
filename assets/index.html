@@ -64,10 +64,19 @@ main:not([hidden]){animation:rise .25s ease-out}
 #recovery{border-color:#e29d49}
 #progress{color:var(--g);font-weight:bold;font-size:13px}
 button:disabled{opacity:.42}
+
+#wireMode{width:21px;height:21px;accent-color:var(--g);flex-shrink:0}
+#wireBox{padding:10px 0}
+#wireBox strong{color:var(--g)}
+#wireMessage{color:#ffcb86;line-height:1.55;white-space:pre-line}
+#wireCard{padding:14px}
+#releaseVPN{color:#ffafa3;width:100%}
 </style>
 <header><b id="brand"></b><button aria-label="Settings" id="gear" onclick="go(2)"></button></header>
 <section id="recovery" hidden><p id="locked"></p><button class="primary" id="restore" onclick="App.unlock()"></button></section>
-<main id="home"><section><button class="row" onclick="go(2)" id="guardInfo"></button></section><div role="alert" id="warning" hidden></div>
+<main id="home"><section id="wireCard" hidden><b>WireGuard</b><p id="wireMessage"></p>
+<button class="primary" id="retryVPN" onclick="s.profile?App.start():go(2)"></button>
+<button id="releaseVPN" onclick="App.disconnect()"></button></section><section><button class="row" onclick="go(2)" id="guardInfo"></button></section><div role="alert" id="warning" hidden></div>
 <section class="hero"><div id="tiles"></div><div class="shade"></div><div class="dot" id="pin"></div>
 <button class="badge" id="status" onclick="toggle()"></button>
 <div class="details"><button id="ip" onclick="copyIP()"></button><div id="place"></div><small id="stamp"></small></div></section>
@@ -82,6 +91,9 @@ button:disabled{opacity:.42}
 <section id="languageCard"><label class="row"><span>Language</span><select id="language" onchange="languageChanged()"><option value="en">English</option><option value="fa">فارسی</option></select></label></section>
 <section id="guardSettings">
 <div class="title"><h2 id="appTitle"></h2><span id="appCount" class="green"></span></div>
+<label class="row"><span id="wireLabel"></span><input id="wireMode" type="checkbox" onchange="updateStatus()"></label>
+<div id="wireBox" hidden><strong id="profileState"></strong><p id="wireGuide"></p>
+<button class="green" id="import" onclick="App.profile()"></button><p id="wireLimits"></p></div>
 <p id="usageHelp"></p><button class="green" id="usageBtn" onclick="App.usage()"></button>
 <input id="appSearch" type="search" oninput="showApps()"><div id="appsList"></div>
 <p id="modeHelp"></p>
@@ -213,7 +225,7 @@ function summary(){
 function renderCountries(){
  $('vpnText').textContent=lang('VPN disconnect alerts','هشدار قطع VPN')
  $('countryText').textContent=lang('Restricted countries','کشورهای غیرمجاز')
- $('hint').textContent=lang('Alert when your public IP is in a selected country. Blocking requires Root and Kill Switch. Save your changes below.','اگر IP عمومی در یکی از این کشورها باشد، هشدار می‌گیرید. قطع اینترنت به روت و فعال بودن قطع اضطراری نیاز دارد. تغییرات را پایین صفحه ذخیره کنید.')
+ $('hint').textContent=lang('Alert when your public IP is in a selected country. Blocking requires integrated WireGuard or Root. Save your changes below.','اگر IP عمومی در یکی از این کشورها باشد، هشدار می‌گیرید. قطع اینترنت به وایرگارد داخلی یا روت نیاز دارد. تغییرات را پایین صفحه ذخیره کنید.')
  $('resetCountries').textContent=lang('Clear selection','لغو همه انتخاب‌ها')
  $('search').placeholder=lang('Search by country or code','جست‌وجوی نام یا کد کشور')
  summary()
@@ -232,6 +244,7 @@ function renderCountries(){
 }
 let step=1,chosen=new Set(),available=[]
 function initGuard(){
+ $('wireMode').checked=!!s.integrated||!!s.wireRunning
  chosen=new Set((s.targets||'').split(',').filter(Boolean))
  $('useKill').checked=!!s.kill
  $('appSearch').value=''
@@ -244,7 +257,7 @@ function showApps(){
  for(const a of available){
   if(q&&!normalize(a.name+a.id).includes(q))continue
   let row=document.createElement('label'),check=document.createElement('input'),label=document.createElement('span'),sub=document.createElement('small')
-  check.type='checkbox';check.checked=chosen.has(a.id);check.value=a.id
+  check.type='checkbox';check.disabled=!!s.wireRunning;check.checked=chosen.has(a.id);check.value=a.id
   check.onchange=()=>{if(check.checked)chosen.add(a.id);else chosen.delete(a.id);updateStatus()}
   label.textContent=a.name;sub.textContent=a.id;sub.dir='ltr';label.append(document.createElement('br'),sub);row.append(check,label);box.append(row)
  }
@@ -264,8 +277,39 @@ function updateStatus(){
  $('testRoot').disabled=!!s.busy
  $('useKill').disabled=!s.usage||!chosen.size||s.rootState!=='ready'||s.busy===true
  if(!chosen.size||s.rootState!=='ready')$('useKill').checked=false
- $('save').disabled=!!s.busy||!!(chosen.size&&!s.usage)
- $('nextStep').disabled=step===2&&!!(s.busy||chosen.size&&!s.usage)
+ const wg=$('wireMode').checked
+ $('wireLabel').textContent=lang('WireGuard Kill Switch · No Root','قطع اضطراری وایرگارد · بدون روت')
+ $('wireMode').disabled=!!s.wireRunning
+ $('wireBox').hidden=!wg
+ $('wireGuide').textContent=lang('Choose a WireGuard .conf with one peer, DNS, a numeric Endpoint and 0.0.0.0/0. Your selected apps and IP Monitor use this VPN instead of your other VPN. No usage access is needed.','فایل .conf وایرگارد با یک سرور، DNS، آدرس عددی سرور و مسیر 0.0.0.0/0 را انتخاب کنید. این تونل برای برنامه‌های منتخب و دیدبان جای VPN قبلی را می‌گیرد. مجوز دسترسی به مصرف لازم نیست.')
+ $('wireLimits').textContent=lang('All selected apps are covered, including background traffic. Checks are periodic. Traffic may flow before the country is verified. A failed check also pauses traffic. Stop to change apps. The profile stays in memory only.','همه برنامه‌های منتخب حتی در پس‌زمینه تحت پوشش‌اند. بررسی کشور دوره‌ای است و تا تأیید کشور، احتمال عبور ترافیک وجود دارد. خطای بررسی هم ترافیک را متوقف می‌کند. برای تغییر برنامه‌ها تونل را متوقف کنید. فایل فقط در حافظه موقت می‌ماند.')
+ $('profileState').textContent=s.profile?lang('Profile loaded','فایل آماده است'):lang('Profile needed','فایل تنظیمات لازم است')
+ $('import').textContent=lang('Import .conf file','انتخاب فایل .conf')
+ for(const id of ['usageHelp','usageBtn','modeHelp','rootHelp','testRoot','rootStatus'])$(id).hidden=wg
+ $('useKill').parentNode.hidden=wg
+ $('vpnAlert').parentNode.hidden=wg
+ $('save').disabled=!!s.busy||(wg?(!chosen.size||!s.profile||!!keys.length):!!(chosen.size&&!s.usage))
+ $('nextStep').disabled=step===2&&$('save').disabled
+ $('save').textContent=wg?(s.wireRunning?t('Save settings'):lang('Save & start WireGuard','ذخیره و اتصال وایرگارد')):t(s.setup?'Save settings':'Start monitoring')
+ $('wireCard').hidden=!(s.integrated||s.wireRunning)
+ if(s.integrated||s.wireRunning){
+  $('guardInfo').textContent=lang('WireGuard settings · ','تنظیمات وایرگارد · ')+digits(String((s.targets||'').split(',').filter(Boolean).length))+lang(' apps',' برنامه')
+  const notes={
+   idle:lang('Off. Direct internet may be available.','خاموش است. اینترنت مستقیم ممکن است در دسترس باشد.'),
+   starting:lang('Connecting…','در حال اتصال…'),checking:lang('Checking exit country…','بررسی کشور خروجی…'),
+   up:lang('Last verified exit · ','آخرین خروجی بررسی‌شده · ')+s.wireIP,
+   revoked:lang('VPN permission revoked. Protection stopped.','مجوز VPN لغو شد. حفاظت متوقف شد.'),
+   failed:lang('Tunnel setup failed. No protection.','راه‌اندازی ناموفق بود. حفاظت برقرار نیست.'),
+   restricted:lang('Traffic paused · Restricted country · ','ترافیک متوقف شد · کشور غیرمجاز · ')+s.wireIP,
+   failure:lang('Traffic paused · VPN or country check failed.','ترافیک متوقف شد · خطای VPN یا بررسی کشور.'),
+   missing:lang('Traffic paused · Import your profile again.','ترافیک متوقف شد · فایل را دوباره انتخاب کنید.')
+  }
+  $('wireMessage').textContent=notes[s.wire]||notes.idle
+  $('retryVPN').hidden=['up','starting','checking'].includes(s.wire)
+  $('retryVPN').textContent=!s.profile?lang('Import profile','انتخاب فایل'):lang('Connect & check again','اتصال و بررسی مجدد')
+  $('releaseVPN').hidden=!s.wireRunning
+  $('releaseVPN').textContent=lang('Stop VPN and release routes','توقف VPN و آزادسازی مسیرها')
+ }
 }
 function wizard(){
  const first=!s.setup
@@ -326,9 +370,10 @@ function go(i){
 }
 function flip(k){$(k).classList.toggle('yes')}
 function saveSettings(){
- App.targets([...chosen].join(','),$('useKill').checked)
+ const wg=$('wireMode').checked
+ if(!s.wireRunning)App.targets([...chosen].join(','),!wg&&$('useKill').checked,wg)
  App.configure(+$('interval').value,$('alerts').classList.contains('yes'),$('map').classList.contains('yes'),$('vpnAlert').classList.contains('yes'),Array.from(selected).sort().join(','))
- if(!s.setup)App.start()
+ if(!s.wireRunning&&(!s.setup||wg||s.integrated))App.start()
  s=JSON.parse(App.state());go(0)
 }
 function changeAlerts(){if(!s.allowed)App.permissions();else App.configure(s.seconds,!s.alerts,s.map,s.vpnAlert!==false,s.blocked||'');refresh(true)}
@@ -396,6 +441,13 @@ function refresh(force){
  $('alertSwitch').className='switch'+(s.alerts&&s.allowed?' yes':'')
  $('alertLabel').innerHTML=icon(5)+(s.allowed?t("IP change alerts"):t("Enable notifications"))
  $('rate').textContent=duration(s.seconds||60)+(fa?'   ‹':'   ›')
+ $('status').hidden=!!s.integrated
+ if(s.integrated){
+  document.body.classList.toggle('live',s.wire==='up')
+  $('vpn').className='pill'+(s.wire==='up'?'':' off')
+  $('vpn').textContent=s.wire==='up'?t('Connected'):lang('Unverified','تأیید نشده')
+  $('stamp').textContent=o.time?lang('Last result · ','آخرین نتیجه · ')+new Date(o.time).toLocaleString(fa?'fa-IR':'en-GB'):lang('Waiting for IP','در انتظار IP')
+ }
  draw(o);rows('recent',log.slice(0,2))
 }
 localize();go(0);setInterval(()=>refresh(false),1000);onresize=()=>refresh(true)
