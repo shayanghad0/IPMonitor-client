@@ -3,7 +3,7 @@ const win=process.platform==='win32',sdk=process.env.ANDROID_HOME||process.env.A
 const tool=name=>p.join(b,name+(win?'.exe':'')),java=(...a)=>run(p.join(j,'java'),...a)
 fs.rmSync('out',{recursive:true,force:true});fs.mkdirSync('out/classes',{recursive:true})
 run(tool('aapt'),'package','-f','-M','AndroidManifest.xml','-S','res','-A','assets','-I',lib,'-F','out/raw.apk','-J','out')
-run(p.join(j,'javac'),'-encoding','UTF-8','-source','8','-target','8','-bootclasspath',lib+p.delimiter+p.join(b,'core-lambda-stubs.jar'),'-d','out/classes','Main.java','Monitor.java','out/R.java')
+run(p.join(j,'javac'),'-encoding','UTF-8','-source','8','-target','8','-bootclasspath',lib+p.delimiter+p.join(b,'core-lambda-stubs.jar'),'-d','out/classes','Main.java','Monitor.java','Rules.java','out/R.java')
 run(p.join(j,'jar'),'cf','out/app.jar','-C','out/classes','.')
 java('-cp',p.join(b,'lib','d8.jar'),'com.android.tools.r8.D8','--min-api','26','--lib',lib,'--output','out','out/app.jar')
 process.chdir('out');run(tool('aapt'),'add','raw.apk','classes.dex');run(tool('zipalign'),'-f','4','raw.apk','aligned.apk')
