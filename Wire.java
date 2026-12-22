@@ -1,0 +1,167 @@
+package dev.mint.ipmonitor;
+import android.app.*;
+import android.content.*;
+import android.net.*;
+import android.os.*;
+import java.util.concurrent.*;
+import java.net.*;
+import java.io.*;
+import org.json.*;
+import com.wireguard.config.*;
+import com.wireguard.android.backend.GoBackend;
+
+public final class Wire extends VpnService {
+ static volatile Config config;
+ static volatile String status="idle";
+ static volatile boolean running;
+ static volatile String location="";
+ private final ScheduledThreadPoolExecutor loop=new ScheduledThreadPoolExecutor(1);
+ private final ConnectivityManager.NetworkCallback links=new ConnectivityManager.NetworkCallback(){
+  public void onLost(Network n){
+   final int token=generation;
+   try{loop.execute(()->{
+    if(!closed&&token==generation&&handle>=0){
+     generation++;
+     block("failure",tr("Network lost · reconnect manually","شبکه قطع شد · دوباره متصل شوید"));
+    }
+   });}catch(RejectedExecutionException ignored){}
+  }
+ };
+ private boolean watching;
+ private volatile boolean closed;
+ private volatile int generation;
+ private int handle=-1;
+ private ParcelFileDescriptor tun;
+ private SharedPreferences p;
+ private NotificationManager nm;
+ private String tr(String en,String fa){return p.getBoolean("fa",false)?fa:en;}
+ public void onCreate(){
+  p=getSharedPreferences("ip",0);nm=getSystemService(NotificationManager.class);
+  nm.createNotificationChannel(new NotificationChannel("wire","WireGuard",2));
+  nm.createNotificationChannel(new NotificationChannel("wire_alert","WireGuard alerts",4));
+ }
+ Notification message(String text,boolean alert){
+  return new Notification.Builder(this,alert?"wire_alert":"wire").setSmallIcon(R.drawable.radar)
+   .setContentTitle("IP Monitor • WireGuard").setContentText(text)
+   .setStyle(new Notification.BigTextStyle().bigText(text))
+   .setOngoing(!alert).setAutoCancel(alert).setContentIntent(PendingIntent.getActivity(this,24,new Intent(this,Main.class),PendingIntent.FLAG_IMMUTABLE)).build();
+ }
+ public int onStartCommand(Intent intent,int flags,int id){
+  if(!p.getBoolean("integrated",false)||p.getString("targets","").isEmpty()){stopSelf();return START_NOT_STICKY;}
+  running=true;status="starting";location="";
+  startForeground(21,message(tr("Setting up routes…","راه‌اندازی مسیرها…"),false));
+  if(!watching){
+   try{
+    getSystemService(ConnectivityManager.class).registerNetworkCallback(new NetworkRequest.Builder()
+     .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN).build(),links);
+    watching=true;
+   }catch(RuntimeException ignored){}
+  }
+  int token=++generation;
+  loop.execute(()->connect(token));
+  return START_STICKY;
+ }
+ private void halt(){
+  if(handle>=0){GoBackend.wgTurnOff(handle);handle=-1;}
+ }
+ private void block(String why,String text){
+  if(closed)return;
+  halt();
+  // Replace the route with a fresh non-forwarding interface to discard queued traffic.
+  if(tun!=null&&!closed)try{establish(null);}catch(Exception ignored){}
+  if(closed)return;
+  status=tun==null?"failed":why;
+  String detail=(tun==null?tr("No protection · ","محافظت برقرار نشد · "):tr("Traffic paused · ","ترافیک متوقف شد · "))+text;
+  nm.notify(21,message(detail,false));nm.notify(22,message(detail,true));
+ }
+ private void establish(Config cfg)throws Exception{
+  String ids=p.getString("targets","");
+  if(ids.isEmpty())throw new IOException();
+  Builder b=new Builder().setSession("IP Monitor • WireGuard").setBlocking(true).addAllowedApplication(getPackageName());
+  for(String id:ids.split(","))b.addAllowedApplication(id);
+  b.addRoute("0.0.0.0",0).addRoute("::",0);
+  if(cfg==null)b.addAddress("192.0.2.1",32);
+  else{
+   com.wireguard.config.Interface inf=cfg.getInterface();
+   for(InetNetwork addr:inf.getAddresses())b.addAddress(addr.getAddress(),addr.getMask());
+   for(InetAddress dns:inf.getDnsServers())b.addDnsServer(dns);
+   b.setMtu(inf.getMtu().orElse(1280));
+  }
+  if(Build.VERSION.SDK_INT>=29)b.setMetered(false);
+  ParcelFileDescriptor next=b.establish();
+  if(next==null)throw new IOException();
+  ParcelFileDescriptor old=tun;tun=next;
+  if(old!=null)old.close();
+ }
+ private void connect(int token){
+  if(closed||token!=generation)return;
+  try{
+   halt();
+   Config cfg=config;
+   if(cfg==null){establish(null);block("missing",tr("Import profile","فایل را وارد کنید"));return;}
+   String userspace=cfg.toWgUserspaceString();
+   establish(cfg);
+   if(closed)return;
+   // Keep the original descriptor open even after the forwarding engine stops.
+   int fd=ParcelFileDescriptor.dup(tun.getFileDescriptor()).detachFd();
+   handle=GoBackend.wgTurnOn("ipmon",fd,userspace);
+   if(handle<0)throw new IOException();
+   int v4=GoBackend.wgGetSocketV4(handle),v6=GoBackend.wgGetSocketV6(handle);
+   if((v4<0&&v6<0)||(v4>=0&&!protect(v4))||(v6>=0&&!protect(v6)))throw new IOException();
+   status="checking";loop.schedule(()->probe(token),1500,TimeUnit.MILLISECONDS);
+  }catch(Exception|LinkageError err){block("failure",tr("Tunnel unavailable","تونل در دسترس نیست"));}
+ }
+ private void probe(int token){
+  if(closed||token!=generation||handle<0)return;
+  HttpURLConnection c=null;
+  try{
+   ConnectivityManager cm=getSystemService(ConnectivityManager.class);
+   Network n=cm.getActiveNetwork();
+   NetworkCapabilities caps=cm.getNetworkCapabilities(n);
+   if(n==null||caps==null||!caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN))throw new IOException();
+   c=(HttpURLConnection)n.openConnection(new URL("https://ipwho.is/"));
+   c.setConnectTimeout(6000);c.setReadTimeout(6000);c.setUseCaches(false);c.setInstanceFollowRedirects(false);
+   c.setRequestProperty("Cache-Control","no-cache");
+   StringBuilder buf=new StringBuilder();
+   try(BufferedReader in=new BufferedReader(new InputStreamReader(c.getInputStream(),"UTF-8"))){
+    String line;while((line=in.readLine())!=null){buf.append(line);if(buf.length()>65536)throw new IOException();}
+   }
+   if(closed||token!=generation)return;
+   JSONObject o=new JSONObject(buf.toString());
+   String code=o.getString("country_code"),ip=o.getString("ip");
+   if(!o.optBoolean("success")||!code.matches("[A-Z]{2}")||!ip.matches("[A-Fa-f0-9:.]{3,45}"))throw new IOException();
+   location=ip+" • "+code;
+   boolean forbidden=Policy.selected(p.getString("blocked",""),code);
+   if(forbidden)block("restricted",tr("Restricted country · ","کشور غیرمجاز · ")+location);
+   JSONObject row=new JSONObject().put("ip",ip).put("city",o.optString("city")).put("country",o.optString("country")).put("code",code).put("time",System.currentTimeMillis()).put("lat",o.optString("latitude")).put("lon",o.optString("longitude"));
+   String old=p.getString("ip","");
+   SharedPreferences.Editor e=p.edit().putString("ip",ip).putString("current",row.toString()).remove("error");
+   if(!ip.equals(old)){
+    JSONArray a=new JSONArray().put(row),log=new JSONArray(p.getString("history","[]"));
+    for(int i=0;i<Math.min(99,log.length());i++)a.put(log.get(i));
+    e.putString("history",a.toString());
+    if(!forbidden&&!old.isEmpty()&&p.getBoolean("alerts",true))nm.notify(23,message(old+" → "+location,true));
+   }
+   e.apply();
+   if(forbidden)return;
+   status="up";nm.cancel(22);nm.notify(21,message(location,false));
+   loop.schedule(()->probe(token),p.getInt("seconds",60),TimeUnit.SECONDS);
+  }catch(Exception err){
+   if(!closed&&token==generation)block("failure",tr("VPN or country check failed","بررسی VPN یا کشور ناموفق بود"));
+  }finally{if(c!=null)c.disconnect();}
+ }
+ public void onRevoke(){
+  status="revoked";
+  nm.notify(22,message(tr("VPN revoked. Routes no longer protected.","مجوز VPN لغو شد. حفاظت مسیر متوقف شد."),true));
+  stopSelf();
+ }
+ public void onDestroy(){
+  closed=true;generation++;running=false;
+  if(watching)getSystemService(ConnectivityManager.class).unregisterNetworkCallback(links);
+  loop.setExecuteExistingDelayedTasksAfterShutdownPolicy(false);
+  if(!"revoked".equals(status))status="idle";
+  loop.execute(()->{halt();if(tun!=null)try{tun.close();}catch(IOException ignored){}});
+  loop.shutdown();
+  super.onDestroy();
+ }
+}
