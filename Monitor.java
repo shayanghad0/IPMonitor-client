@@ -15,17 +15,20 @@ public class Monitor extends Service {
  ScheduledExecutorService worker=Executors.newSingleThreadScheduledExecutor();
  ScheduledFuture<?> next;
  ConnectivityManager cm;
+ Guard guard;
  final Rules rules=new Rules();
  final Handler handler=new Handler(Looper.getMainLooper());
  final Runnable sample=()->{
   if(!alive)return;
   boolean connected=vpn(this);boolean lost=rules.lostVpn(connected,p.getBoolean("vpnAlert",true));
-  if(lost){
+  guard.evaluate();
+  if(lost&&p.getString("targets","").isEmpty()){
    p.edit().putBoolean("lost",true).apply();
    warning(3,tr("VPN disconnected","اتصال VPN قطع شد"),tr("VPN is no longer detected for IP Monitor. Check your connection.","برنامه دیگر VPN را تشخیص نمی‌دهد. اتصال خود را بررسی کنید."));
   }else if(connected&&p.getBoolean("lost",false))p.edit().remove("lost").apply();
  };
  void networkChanged(){
+  handler.post(()->guard.code="");
   handler.removeCallbacks(sample);
   handler.postDelayed(sample,300);
   schedule(1);
@@ -46,6 +49,7 @@ public class Monitor extends Service {
   nm.createNotificationChannel(new NotificationChannel("running",tr("Monitoring","پایش"),2));
   nm.createNotificationChannel(new NotificationChannel("changes",tr("IP changes","تغییرات IP"),4));
   nm.createNotificationChannel(new NotificationChannel("warnings",tr("VPN and country alerts","هشدارهای VPN و کشور"),NotificationManager.IMPORTANCE_HIGH));
+  guard=new Guard(this);
   cm=getSystemService(ConnectivityManager.class);
  }
  void warning(int id,String title,String body){
@@ -63,7 +67,7 @@ public class Monitor extends Service {
  public int onStartCommand(Intent i,int flags,int id){
   if(i!=null&&"stop".equals(i.getAction())){stopSelf();return START_NOT_STICKY;}
   startForeground(1,notice(false,tr("Checking public IP…","در حال بررسی IP عمومی…")));
-  if(!alive){alive=active=true;p.edit().remove("lost").apply();sample.run();cm.registerDefaultNetworkCallback(callback);}
+  if(!alive){alive=active=true;p.edit().remove("lost").apply();guard.poll.run();sample.run();cm.registerDefaultNetworkCallback(callback);}
   schedule(0);return START_STICKY;
  }
  synchronized void schedule(int delay){
@@ -94,7 +98,7 @@ public class Monitor extends Service {
     SharedPreferences.Editor e=p.edit().putString("ip",ip).putString("current",row.toString()).remove("error");
     String code=o.optString("country_code","").toUpperCase(java.util.Locale.ROOT);
     boolean risk=rules.warnCountry(p.getString("blocked",""),code,ip);
-    if(risk){
+    if(risk&&p.getString("targets","").isEmpty()){
      java.util.Locale locale=new java.util.Locale(tr("en","fa"));
      String name=new java.util.Locale("",code).getDisplayCountry(locale);
      warning(4,tr("IP in a restricted country","IP در کشور غیرمجاز"),name+" ("+code+") • "+ip);
@@ -103,9 +107,9 @@ public class Monitor extends Service {
      JSONArray log=new JSONArray(p.getString("history","[]")),items=new JSONArray().put(row);
      for(int k=0;k<Math.min(99,log.length());k++)items.put(log.get(k));
      e.putString("history",items.toString());
-     if(!risk&&!old.isEmpty()&&p.getBoolean("alerts",true))nm.notify(2,notice(true,"\u2066"+old+" → "+ip+"\u2069 • "+country));
+     if(!risk&&p.getString("targets","").isEmpty()&&!old.isEmpty()&&p.getBoolean("alerts",true))nm.notify(2,notice(true,"\u2066"+old+" → "+ip+"\u2069 • "+country));
     }
-    e.apply();nm.notify(1,notice(false,ip+" • "+country));
+    e.apply();handler.post(()->{if(token==generation){guard.code=code;guard.evaluate();if(!Policy.selected(p.getString("blocked",""),code))guard.ipChanged(old,ip,country);}});nm.notify(1,notice(false,ip+" • "+country));
    }
   }catch(Exception ex){
    if(alive&&token==generation){p.edit().putBoolean("error",true).apply();nm.notify(1,notice(false,tr("Lookup failed • Retrying","بررسی ناموفق بود • تلاش مجدد")));}
@@ -114,6 +118,6 @@ public class Monitor extends Service {
  }
  public synchronized void onDestroy(){
   if(alive)cm.unregisterNetworkCallback(callback);
-  alive=active=false;handler.removeCallbacks(sample);worker.shutdownNow();super.onDestroy();
+  alive=active=false;handler.removeCallbacks(guard.poll);handler.removeCallbacks(sample);worker.shutdownNow();super.onDestroy();
  }
 }
