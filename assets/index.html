@@ -18,6 +18,29 @@ h2{font-size:19px}.title{border-bottom:1px solid #303438}.green,.title button,.c
 nav{position:fixed;bottom:0;left:0;right:0;background:#0c0e10fa;border-top:1px solid #323438;height:70px}nav button{flex:1;font-size:12px}nav svg{display:block;margin:0 auto 5px}
 select{background:#202629;padding:8px;border-radius:8px;font-size:14px}.primary{background:var(--g);color:#082218;width:100%;border-radius:13px;font-size:16px;padding:13px;margin:12px 0}
 [hidden]{display:none!important}.credit{font-size:10px;text-align:right;margin:-11px 4px 8px;color:#949ba1}
+
+[dir=rtl] body{font-family:Tahoma,Arial,sans-serif}
+[dir=rtl] .row{text-align:right}
+[dir=rtl] .badge{left:auto;right:14px}
+[dir=rtl] .row svg,[dir=rtl] header b svg{margin:0 0 0 9px}
+[dir=rtl] .line div:before{margin:0 0 0 12px}
+[dir=rtl] .line div small{margin:0 24px 0 0;text-align:right}
+#ip,.line small,.switch{direction:ltr;unicode-bidi:isolate}
+#ip{line-height:1.12}
+#language{direction:ltr}
+.switch:after{transition:transform .19s}.yes:after{margin-left:0;transform:translateX(18px)}
+.switch,nav button{transition:background .2s,color .2s}
+button:active{transform:scale(.97)}
+@keyframes rise{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:none}}
+@keyframes ping{0%{opacity:.9;transform:scale(.6)}100%{opacity:0;transform:scale(5)}}
+@keyframes scan{to{transform:rotate(360deg)}}
+@keyframes flash{from{color:var(--g);transform:scale(.95)}to{color:white;transform:none}}
+main:not([hidden]){animation:rise .25s ease-out}
+.live #pin:before{content:'';position:absolute;inset:0;border-radius:50%;border:1px solid var(--g);animation:ping 2.4s ease-out infinite}
+.live #brand svg{animation:scan 9s linear infinite}
+#tiles img{transition:opacity .45s;opacity:0}#tiles img.ready{opacity:1}
+.changed{animation:flash .65s ease-out}
+@media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
 </style>
 <header><b id="brand"></b><button aria-label="Settings" id="gear" onclick="go(2)"></button></header>
 <main id="home">
@@ -32,7 +55,7 @@ select{background:#202629;padding:8px;border-radius:8px;font-size:14px}.primary{
 <main id="log" hidden><div class="title"><h2>History</h2><button id="clear" onclick="erase()">Clear</button></div><div id="events"></div></main>
 <main id="settings" hidden><h2 id="heading"></h2>
 <p id="intro">Check your public IP and get notified when it changes. Tap the monitoring badge on Home to pause or resume.</p>
-<section><label class="row">Check interval<select id="interval"><option value="15">15 seconds</option><option value="30">30 seconds</option><option value="60">60 seconds</option><option value="300">5 minutes</option><option value="900">15 minutes</option></select></label>
+<section><label class="row"><span>Language</span><select id="language" onchange="languageChanged()"><option value="en">English</option><option value="fa">فارسی</option></select></label><label class="row">Check interval<select id="interval"><option value="15">15 seconds</option><option value="30">30 seconds</option><option value="60">60 seconds</option><option value="300">5 minutes</option><option value="900">15 minutes</option></select></label>
 <button class="row" onclick="flip('alerts')">IP change alerts<i id="alerts" class="switch"></i></button>
 <button class="row" onclick="flip('map')">Show approximate map<i id="map" class="switch"></i></button></section>
 <button id="save" class="primary" onclick="saveSettings()"></button>
@@ -41,6 +64,52 @@ select{background:#202629;padding:8px;border-radius:8px;font-size:14px}.primary{
 <p>The last 100 entries stay on this device. Short intervals use more data and battery. Android may delay checks during sleep. VPN status reflects this app’s network.</p></main>
 <nav id="tabs"></nav>
 <script>
+let fa=!!JSON.parse(App.state()).fa
+const strings={
+ "IP Monitor": "دیدبان IP",
+ "VPN status": "وضعیت VPN",
+ "IP change alerts": "هشدار تغییر IP",
+ "Check interval": "فاصله بررسی",
+ "Home": "خانه",
+ "History": "تاریخچه",
+ "Settings": "تنظیمات",
+ "Recent changes": "آخرین تغییرات",
+ "View all": "مشاهده همه",
+ "Clear": "پاک کردن",
+ "Language": "زبان",
+ "Android notification settings ↗": "تنظیمات اعلان اندروید ↗",
+ "Show approximate map": "نمایش نقشه تقریبی",
+ "Set up monitoring": "راه‌اندازی پایش",
+ "Save settings": "ذخیره تنظیمات",
+ "Start monitoring": "شروع پایش",
+ "Confirm clear": "تأیید حذف",
+ "Copied": "کپی شد",
+ "Map unavailable · Tap to retry": "نقشه در دسترس نیست؛ برای تلاش دوباره لمس کنید",
+ "Unknown": "نامشخص",
+ "No entries yet": "هنوز موردی ثبت نشده",
+ "Retrying • Tap to stop": "تلاش مجدد • لمس برای توقف",
+ "●  Monitoring active": "●  پایش فعال",
+ "▶  Start monitoring": "▶  شروع پایش",
+ "Checking…": "در حال بررسی…",
+ "Location unavailable": "موقعیت نامشخص",
+ "Lookup failed · ": "بررسی ناموفق · ",
+ "Approximate location · ": "موقعیت تقریبی · ",
+ "Paused · ": "متوقف · ",
+ "Last check ": "آخرین بررسی ",
+ "Waiting for IP": "در انتظار IP",
+ "Connected": "متصل",
+ "Not detected": "شناسایی نشد",
+ "Enable notifications": "فعال‌سازی اعلان‌ها",
+ "Check your public IP and get notified when it changes. Tap the monitoring badge on Home to pause or resume.": "با تغییر IP عمومی اعلان بگیرید. برای توقف یا ادامه، دکمه پایش را در صفحه خانه لمس کنید.",
+ "Monitoring uses ipwho.is to look up your public IP and approximate location. Optional map tiles from OpenStreetMap reveal your IP and approximate area to the tile provider. No GPS is used.": "برای تشخیص IP عمومی و موقعیت تقریبی از ipwho.is استفاده می‌شود. در صورت نمایش نقشه، سرویس OpenStreetMap به IP و محدوده تقریبی شما دسترسی دارد. برنامه از GPS استفاده نمی‌کند.",
+ "The last 100 entries stay on this device. Short intervals use more data and battery. Android may delay checks during sleep. VPN status reflects this app’s network.": "۱۰۰ مورد آخر روی دستگاه ذخیره می‌شود. بررسی مکرر مصرف باتری و اینترنت را افزایش می‌دهد. اندروید ممکن است در حالت خواب بررسی را به تأخیر بیندازد. وضعیت VPN مربوط به اتصال همین برنامه است.",
+ "15 seconds": "۱۵ ثانیه",
+ "30 seconds": "۳۰ ثانیه",
+ "60 seconds": "۶۰ ثانیه",
+ "5 minutes": "۵ دقیقه",
+ "15 minutes": "۱۵ دقیقه"
+}
+const t=k=>fa&&strings[k]||k
 const $=id=>document.getElementById(id)
 const paths=[
 'M12 2a10 10 0 1 0 .01 0M12 6a6 6 0 1 0 .01 0M12 12L21 3',
@@ -52,17 +121,53 @@ const paths=[
 'M12 2a10 10 0 1 0 .01 0M12 6V12L16 14',
 'M8 3H20V16H8ZM5 8H3V21H15V19']
 const icon=i=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[i]+'"/></svg>'
-$('brand').innerHTML=icon(0)+'IP Monitor';$('gear').innerHTML=icon(3)
+$('brand').innerHTML=icon(0)+t("IP Monitor");$('gear').innerHTML=icon(3)
 ;['VPN status','IP change alerts','Check interval'].forEach((v,i)=>$(['vpnLabel','alertLabel','clockLabel'][i]).innerHTML=icon(i+4)+v)
 $('tabs').innerHTML=['Home','History','Settings'].map((v,i)=>'<button onclick="go('+i+')">'+icon(i+1)+v+'</button>').join('')
 let s=JSON.parse(App.state()),last='',tileKey='',page=0
+
+const digits=value=>fa?value.replace(/[0-9]/g,n=>'۰۱۲۳۴۵۶۷۸۹'[+n]):value
+const duration=n=>t(n>60?n/60+' minutes':n+' seconds')
+function country(o){
+ if(fa&&o.code&&/^[A-Z]{2}$/.test(o.code)&&Intl.DisplayNames){
+  try{return new Intl.DisplayNames(['fa'],{type:'region'}).of(o.code)}catch(e){}
+ }
+ return o.country
+}
+const towns={Berlin:'برلین',Amsterdam:'آمستردام',London:'لندن',Tehran:'تهران',Frankfurt:'فرانکفورت',Paris:'پاریس',Istanbul:'استانبول',Dubai:'دبی',Stockholm:'استکهلم','New York':'نیویورک',Toronto:'تورنتو',Helsinki:'هلسینکی',Munich:'مونیخ'}
+const town=o=>fa&&towns[o.city]||o.city
+const labels=[]
+const walk=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT)
+while(walk.nextNode()){
+ const node=walk.currentNode,key=node.data.trim()
+ if(strings[key]&&!node.parentElement.closest('script,header,nav,#vpnLabel,#clockLabel,#alertLabel'))labels.push([node,key])
+}
+function localize(){
+ document.documentElement.lang=fa?'fa':'en'
+ document.documentElement.dir=fa?'rtl':'ltr'
+ $('language').value=fa?'fa':'en'
+ for(const [node,key] of labels)node.data=t(key)
+ $('brand').innerHTML=icon(0)+t('IP Monitor')
+ $('gear').setAttribute('aria-label',t('Settings'))
+ $('vpnLabel').innerHTML=icon(4)+t('VPN status')
+ $('clockLabel').innerHTML=icon(6)+t('Check interval')
+ ;['Home','History','Settings'].forEach((v,i)=>$('tabs').children[i].innerHTML=icon(i+1)+t(v))
+ $('heading').textContent=t(s.setup?'Settings':'Set up monitoring')
+ $('save').textContent=t(s.setup?'Save settings':'Start monitoring')
+ tileKey=''
+}
+function languageChanged(){
+ fa=$('language').value==='fa'
+ App.language(fa);localize();refresh(true)
+}
 function go(i){
  page=s.setup?i:2
+ clearPending=false;$('clear').textContent=t("Clear")
  ;['home','log','settings'].forEach((v,k)=>{$(v).hidden=k!==page;$('tabs').children[k].className=k===page?'chosen':'dim'})
  $('tabs').hidden=$('gear').hidden=!s.setup
  if(page===2){
- $('heading').textContent=s.setup?'Settings':'Set up monitoring'
- $('save').textContent=s.setup?'Save settings':'Start monitoring'
+ $('heading').textContent=s.setup?t("Settings"):t("Set up monitoring")
+ $('save').textContent=s.setup?t("Save settings"):t("Start monitoring")
  $('interval').value=s.seconds||60
  for(let k of ['alerts','map'])$(k).classList.toggle('yes',s[k]!==false)
  }
@@ -76,8 +181,14 @@ function saveSettings(){
 }
 function changeAlerts(){if(!s.allowed)App.permissions();else App.configure(s.seconds,!s.alerts,s.map);refresh(true)}
 function toggle(){s.active?App.stop():App.start()}
-function erase(){if($('clear').textContent==='Confirm clear'){App.clear();refresh(true)}else{$('clear').textContent='Confirm clear';setTimeout(()=>$('clear').textContent='Clear',3500)}}
-function copyIP(){if(s.ip){App.copy();$('stamp').textContent='Copied';setTimeout(()=>refresh(true),1200)}}
+let clearPending=false,clearTimer
+function erase(){
+ clearTimeout(clearTimer)
+ if(clearPending){App.clear();clearPending=false;$('clear').textContent=t("Clear");refresh(true);return}
+ clearPending=true;$('clear').textContent=t("Confirm clear")
+ clearTimer=setTimeout(()=>{clearPending=false;$('clear').textContent=t("Clear")},3500)
+}
+function copyIP(){if(s.ip){App.copy();$('stamp').textContent=t("Copied");setTimeout(()=>refresh(true),1200)}}
 function draw(o){
  const lat=+o.lat,lon=+o.lon,show=s.map&&o.lat&&o.lon&&Math.abs(lat)<85&&Math.abs(lon)<=180
  $('credit').hidden=$('pin').hidden=!show
@@ -88,11 +199,11 @@ function draw(o){
  const x=(lon+180)/360*2048,y=(1-Math.asinh(Math.tan(lat*Math.PI/180))/Math.PI)*1024
  for(let i=Math.floor(x-w/512);i<=x+w/512;i++)for(let j=Math.floor(y-h*.4/256);j<=y+h*.6/256;j++){
  let img=new Image();img.style.left=w/2+256*(i-x)+'px';img.style.top=h*.4+256*(j-y)+'px'
- img.onerror=()=>{
+ img.onload=()=>img.classList.add('ready');img.onerror=()=>{
  if(!img.isConnected)return
  img.remove()
  if(!$('tiles').children.length){
- $('credit').textContent='Map unavailable · Tap to retry'
+ $('credit').textContent=t("Map unavailable \u00b7 Tap to retry")
  $('credit').onclick=()=>{tileKey='';refresh(true)}
  }
  };img.src='https://tile.openstreetmap.org/11/'+((i+2048)%2048)+'/'+j+'.png';$('tiles').append(img)
@@ -100,28 +211,31 @@ function draw(o){
 const flag=c=>/^[A-Z]{2}$/.test(c)?String.fromCodePoint(...[...c].map(v=>127397+v.charCodeAt(0)))+'  ':''
 function rows(id,data){
  $(id).replaceChildren()
- if(!data.length)$(id).textContent='No entries yet'
+ if(!data.length)$(id).textContent=t("No entries yet")
  for(const o of data){
  const row=document.createElement('div');row.className='line';row.innerHTML='<div></div><small></small>'
- row.firstChild.textContent=flag(o.code)+(o.city||o.country||'Unknown')
+ row.firstChild.textContent=flag(o.code)+(town(o)||country(o)||t("Unknown"))
  const sub=document.createElement('small');sub.textContent=o.ip;row.firstChild.append(sub)
- let d=new Date(o.time);row.lastChild.textContent=(page===1?d.toLocaleDateString()+' ':'')+d.toTimeString().slice(0,5);$(id).append(row)
+ let d=new Date(o.time);row.lastChild.textContent=(page===1?d.toLocaleDateString(fa?'fa-IR':'en-GB')+' ':'')+digits(d.toTimeString().slice(0,5));$(id).append(row)
  }}
 function refresh(force){
  let raw=App.state();if(!force&&raw===last)return
- last=raw;s=JSON.parse(raw);let o=JSON.parse(s.current||'{}'),log=JSON.parse(s.history||'[]')
+ const previous=s.ip;last=raw;s=JSON.parse(raw);
+ document.body.classList.toggle('live',!!s.active&&!s.error)
+ if(previous&&previous!==s.ip){$('ip').classList.remove('changed');void $('ip').offsetWidth;$('ip').classList.add('changed')}
+ let o=JSON.parse(s.current||'{}'),log=JSON.parse(s.history||'[]')
  if(page===1)return rows('events',log)
  if(page===2)return
  $('status').className='badge'+(s.active&&!s.error?'':' off')
- $('status').textContent=s.active?(s.error?'Retrying • Tap to stop':'●  Monitoring active'):'▶  Start monitoring'
- $('ip').innerHTML=s.ip?icon(7):'';$('ip').append(s.ip||(s.active?'Checking…':'—'));$('ip').style.fontSize=(s.ip||'').length>16?'16px':''
- $('place').textContent=flag(o.code)+([o.city,o.country].filter(Boolean).join(', ')||'Location unavailable')
- $('stamp').textContent=(s.error?'Lookup failed · ':s.active?'Approximate location · ':'Paused · ')+(o.time?'Last check '+new Date(o.time).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):'Waiting for IP')
- $('vpn').className='pill'+(s.vpn?'':' off');$('vpn').textContent=s.vpn?'Connected':'Not detected'
+ $('status').textContent=s.active?(s.error?t("Retrying \u2022 Tap to stop"):t("\u25cf  Monitoring active")):t("\u25b6  Start monitoring")
+ $('ip').innerHTML=s.ip?icon(7):'';$('ip').append(s.ip||(s.active?t("Checking\u2026"):'—'));$('ip').style.fontSize=(s.ip||'').length>16?'16px':''
+ $('place').textContent=flag(o.code)+([town(o),country(o)].filter(Boolean).join(fa?'، ':', ')||t("Location unavailable"))
+ $('stamp').textContent=(s.error?t("Lookup failed \u00b7 "):s.active?t("Approximate location \u00b7 "):t("Paused \u00b7 "))+(o.time?t("Last check ")+new Date(o.time).toLocaleString(fa?'fa-IR':'en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'}):t("Waiting for IP"))
+ $('vpn').className='pill'+(s.vpn?'':' off');$('vpn').textContent=s.vpn?t("Connected"):t("Not detected")
  $('alertSwitch').className='switch'+(s.alerts&&s.allowed?' yes':'')
- $('alertLabel').innerHTML=icon(5)+(s.allowed?'IP change alerts':'Enable notifications')
- $('rate').textContent=(s.seconds>=60&&s.seconds>60?s.seconds/60+' minutes':s.seconds+' seconds')+'   ›'
+ $('alertLabel').innerHTML=icon(5)+(s.allowed?t("IP change alerts"):t("Enable notifications"))
+ $('rate').textContent=duration(s.seconds||60)+(fa?'   ‹':'   ›')
  draw(o);rows('recent',log.slice(0,2))
 }
-go(0);setInterval(()=>refresh(false),1000);onresize=()=>refresh(true)
+localize();go(0);setInterval(()=>refresh(false),1000);onresize=()=>refresh(true)
 </script></html>
