@@ -1,6 +1,6 @@
 package dev.mint.ipmonitor;
 class RuleTest {
-    public static void main(String[] args){
+ public static void main(String[] args){
   Rules r=new Rules();
   assert !r.lostVpn(false,true);
   assert !r.lostVpn(true,true);
@@ -15,5 +15,6 @@ class RuleTest {
   assert !r.warnCountry("IR,DE","US","2");
   assert r.warnCountry("IR,DE","IR","2");
   assert !r.warnCountry("","IR","2");
-  System.out.println("PASS");    }
+  System.out.println("PASS");
+ }
 }
