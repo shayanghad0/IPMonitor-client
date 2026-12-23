@@ -63,17 +63,29 @@ Source code of this repository: see repository owner.
 Bundled third-party components (full texts and attributions in `vendor/`, `assets/`):
 
 - **WireGuard Android tunnel library** — Apache 2.0
-
-**Release channel:** Production  
-**Developer:** Shayan Ghadamian, Real-Tordix (Taha AslanZadeh)
-
-<img width="720" height="1600" alt="Screenshot_20261223-111524" src="https://github.com/user-attachments/assets/2efad6f8-e4d0-4563-9ff5-9b853db1077d" />
-<img width="720" height="1600" alt="Screenshot_20261223-205432" src="https://github.com/user-attachments/assets/3eafe528-8ac4-4e5d-980d-86e40acab590" />
-<img width="720" height="1600" alt="Screenshot_20261223-205436" src="https://github.com/user-attachments/assets/9ad23a80-0aaa-4e04-a2c2-fabf89eb78fb" />
-<img width="720" height="1600" alt="Screenshot_20261223-205440" src="https://github.com/user-attachments/assets/58792fb5-14af-4d9a-9286-96e72bf78fc9" />
-<img width="720" height="1600" alt="Screenshot_20261223-205443" src="https://github.com/user-attachments/assets/0dcef880-9ed0-4b4a-a5ce-f093c63c5166" />
-
 - **Xray-core** — MPL 2.0; **AndroidLibXrayLite** — LGPL 3.0
 - **DM Sans & Vazirmatn** (Fontsource) — SIL OFL 1.1
 - **flag-icons** (lipis) — MIT
 - **Natural Earth** geography (coastlines, populated places) — public domain
+
+#  Project Info
+
+**Release channel:** Production
+**Developer:** Shayan Ghadamian, Real-Tordix (Taha AslanZadeh)
+
+---
+
+### Screenshots
+
+<table>
+  <tr>
+    <td align="center"><img src="https://github.com/user-attachments/assets/2efad6f8-e4d0-4563-9ff5-9b853db1077d" width="220" alt="Screenshot 1" /></td>
+    <td align="center"><img src="https://github.com/user-attachments/assets/3eafe528-8ac4-4e5d-980d-86e40acab590" width="220" alt="Screenshot 2" /></td>
+    <td align="center"><img src="https://github.com/user-attachments/assets/9ad23a80-0aaa-4e04-a2c2-fabf89eb78fb" width="220" alt="Screenshot 3" /></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="https://github.com/user-attachments/assets/58792fb5-14af-4d9a-9286-96e72bf78fc9" width="220" alt="Screenshot 4" /></td>
+    <td align="center"><img src="https://github.com/user-attachments/assets/0dcef880-9ed0-4b4a-a5ce-f093c63c5166" width="220" alt="Screenshot 5" /></td>
+    <td></td>
+  </tr>
+</table>
